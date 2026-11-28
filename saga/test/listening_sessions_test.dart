@@ -79,4 +79,54 @@ void main() {
       expect(totalListened(sessions), const Duration(minutes: 15));
     });
   });
+
+  // A book that stopped by itself (#32) left its session open; the next
+  // request to close it came a day later and was logged as the end, so a
+  // half-hour listen read "24h 1m" in History.
+  group('sessionEndTime', () {
+    final heard = DateTime(2026, 11, 23, 15, 59);
+
+    test('a session that stopped unasked ended at its last playing save', () {
+      final now = DateTime(2026, 11, 24, 15, 29);
+      expect(sessionEndTime(now: now, lastHeard: heard, playing: false), heard);
+    });
+
+    test('a pause within the save interval ends now', () {
+      final now = heard.add(const Duration(seconds: 9));
+      expect(sessionEndTime(now: now, lastHeard: heard, playing: false), now);
+    });
+
+    test('still playing ends now, however old the save', () {
+      final now = heard.add(const Duration(minutes: 20));
+      expect(sessionEndTime(now: now, lastHeard: heard, playing: true), now);
+    });
+  });
+
+  group('sessionEndCredible', () {
+    ListeningSession session(DateTime from, DateTime to) => ListeningSession(
+          play: AudioLogEvent(
+              type: 'play', trackRatingKey: 't', positionMs: 0, timestamp: from),
+          pause: AudioLogEvent(
+              type: 'pause', trackRatingKey: 't', positionMs: 0, timestamp: to),
+        );
+    int fortyMinutesOnThe23rd(DateTime day) =>
+        day == DateTime(2026, 11, 23) ? 40 * 60000 : 0;
+
+    test('a day-long session on a 40-minute day is not believed', () {
+      final s = session(
+          DateTime(2026, 11, 23, 15, 28), DateTime(2026, 11, 24, 15, 29));
+      expect(sessionEndCredible(s, fortyMinutesOnThe23rd), isFalse);
+    });
+
+    test('a session the day accounts for is believed', () {
+      final s = session(
+          DateTime(2026, 11, 23, 15, 28), DateTime(2026, 11, 23, 15, 59));
+      expect(sessionEndCredible(s, fortyMinutesOnThe23rd), isTrue);
+    });
+
+    test('an open session has no end to doubt', () {
+      final s = ListeningSession(play: _e('play', 0));
+      expect(sessionEndCredible(s, (_) => 0), isTrue);
+    });
+  });
 }

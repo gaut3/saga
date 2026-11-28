@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/local_library.dart';
@@ -456,7 +458,11 @@ class _DayRow extends StatelessWidget {
                       key: ValueKey(sortedEntries[i].key),
                       bookKey: sortedEntries[i].key,
                       events: sortedEntries[i].value,
-                      listenedMs: creditedMs[sortedEntries[i].key] ?? 0,
+                      // Never more than the day's own total: the log's
+                      // wall-clock credit is wrong for a session whose end
+                      // was stamped late, the accounting store is not.
+                      listenedMs:
+                          math.min(creditedMs[sortedEntries[i].key] ?? 0, ms),
                       book: bookMap[sortedEntries[i].key],
                       initialExpanded: initialExpanded,
                     ),

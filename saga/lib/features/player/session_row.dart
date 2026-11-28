@@ -5,6 +5,7 @@ import '../../core/diagnostics/app_log.dart';
 import '../../core/plex/models/plex_track.dart';
 import '../../core/providers.dart';
 import '../../core/stats/listening_sessions.dart';
+import '../../core/storage/listening_history_store.dart';
 import '../../core/storage/playback_log_store.dart';
 import '../../core/theme/saga_theme.dart';
 import '../../core/utils/format.dart';
@@ -60,7 +61,11 @@ class SessionRow extends ConsumerWidget {
         session.pause == null ? null : placeOfEvent(bookKey, session.pause!);
     final chapter = (end ?? start)?.chapter;
 
-    final clock = session.pause == null
+    // An end stamped long after the listening stopped (older logs): the
+    // place is right, the time and length are not.
+    final endCredible =
+        sessionEndCredible(session, ListeningHistoryStore.getMs);
+    final clock = session.pause == null || !endCredible
         ? fmtTime(session.play.timestamp)
         : '${fmtTime(session.play.timestamp)}–${fmtTime(session.pause!.timestamp)}';
     final when =
@@ -72,7 +77,7 @@ class SessionRow extends ConsumerWidget {
             '${fmtBookPositionMs(end.absoluteMs)}'
       else if (start != null)
         'from ${fmtBookPositionMs(start.absoluteMs)}',
-      if (session.duration != null)
+      if (session.duration != null && endCredible)
         fmtListenedMs(session.duration!.inMilliseconds),
     ].join('  ·  ');
 

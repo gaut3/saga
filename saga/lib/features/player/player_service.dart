@@ -25,6 +25,7 @@ import '../../core/storage/completed_books_store.dart';
 import '../../core/utils/format.dart';
 import '../../core/storage/listen_days_store.dart';
 import '../../core/storage/listening_history_store.dart';
+import '../../core/stats/listening_sessions.dart';
 import '../../core/storage/playback_log_store.dart';
 import '../../core/storage/timeline_queue_store.dart';
 import '../../core/storage/track_cache_store.dart';
@@ -2355,6 +2356,9 @@ class AudioPlayerService extends BaseAudioHandler with SeekHandler {
   /// skips when the player is not fully ready to avoid writing a stale position.
   Future<void> savePosition() async {
     if (_isReady) {
+      // Playback that ended by itself: close its session before this save
+      // moves the bookmark's time, which startup reads as the session's end.
+      if (_sessionStalled) _closeSession();
       await _saveAndReportPosition(trigger: 'save', state: _isPlaying ? 'playing' : 'paused');
     }
   }
@@ -2506,15 +2510,58 @@ class AudioPlayerService extends BaseAudioHandler with SeekHandler {
   // "from 1:40:21" rows after a few chapter taps. Only these two touch it.
   bool _sessionOpen = false;
 
+  // The session's last place saved while playing, and when: where it ended,
+  // if it ends with nothing asking for a close. See [sessionEndTime].
+  ({DateTime at, String trackRatingKey, int positionMs})? _sessionHeard;
+
+  void _sessionHeardNow() {
+    final track = _currentTrack;
+    if (track == null) return;
+    _sessionHeard = (
+      at: DateTime.now(),
+      trackRatingKey: track.ratingKey,
+      positionMs: _trackPosMs,
+    );
+  }
+
+  /// The session is open and playback ended a while ago without closing it.
+  bool get _sessionStalled {
+    final heard = _sessionHeard;
+    if (!_sessionOpen || heard == null) return false;
+    final now = DateTime.now();
+    return sessionEndTime(now: now, lastHeard: heard.at, playing: _isPlaying) !=
+        now;
+  }
+
   void _openSession() {
     if (_sessionOpen) return;
     _sessionOpen = _logEvent('play');
+    if (_sessionOpen) _sessionHeardNow();
   }
 
   void _closeSession() {
     if (!_sessionOpen) return;
-    _logEvent('pause');
+    final heard = _sessionHeard;
+    final bookKey = _bookRatingKey;
+    if (_sessionStalled && heard != null && bookKey != null) {
+      // Ended at its last playing save, not now: the place too, since a
+      // player that stopped by itself may no longer report one.
+      AppLog.log('playback',
+          'session ended unasked; closing it at its last playing save');
+      PlaybackLogStore.log(
+        bookRatingKey: bookKey,
+        event: AudioLogEvent(
+          type: 'pause',
+          trackRatingKey: heard.trackRatingKey,
+          positionMs: heard.positionMs,
+          timestamp: heard.at,
+        ),
+      );
+    } else {
+      _logEvent('pause');
+    }
     _sessionOpen = false;
+    _sessionHeard = null;
   }
 
   /// Whether anything was logged — nothing is, with no book loaded.
@@ -2593,6 +2640,7 @@ class AudioPlayerService extends BaseAudioHandler with SeekHandler {
       }
     }
     _trackingFrom = (state == 'playing') ? now : null;
+    if (state == 'playing' && _sessionOpen) _sessionHeardNow();
 
     // Durable per-read-through listen-day record (drives the finished panel's
     // "days listened" / span). At most once per calendar day while playing.

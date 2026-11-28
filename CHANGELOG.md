@@ -5,6 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **A session in History should no longer show a length of many hours for a short listen.** When a book stopped by itself, its session was only ended by the next thing you did in Saga, sometimes a day later, and that moment was recorded as its end: a half-hour listen read "24h 1m", and the book's row for that day showed hours more than the day's total. A session now ends where the book was last known to be playing. Sessions already recorded this way show their start time and place without a length, and a book's row never shows more than its day's total.
+
 ## [1.3.0-beta.6] - 2026-11-27
 
 <!-- Beta only: delete this block for the final 1.3.0. -->
