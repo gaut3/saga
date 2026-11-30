@@ -5,9 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [1.3.0]
+## [1.3.0] - 2026-11-30
+
+![Saga 1.3: Settings regrouped, Plex kept in step. The sleep timer and playback speed sheets with their new − and + buttons, beside the Settings screen with one row per page.](https://saga-app.no/screens/release-1.3-hero.jpg)
 
 **This update is mostly about what Saga tells your Plex server, plus a handful of things people asked for.** On the surface: headphone buttons that can skip, finer speed steps, refreshing a book from your server, removing finished downloads, and Settings on one screen. Underneath, Saga is now careful about what it tells your Plex server: only places you reached by listening or skipping, never the same one twice, and never an old one over a newer one. If you use another Plex app such as Prologue, your place there should now stay where you left it in Saga. If it doesn't, and above all if Saga ever loses your place, please [open an issue](https://github.com/gaut3/saga/issues) and say what happened. Settings → About → Copy diagnostics puts a log on your clipboard, with your server address and sign-in removed, ready to paste in.
+
+![Also in this release: the Headphone buttons skip and Remove finished downloads switches, the Phone audio output row, and Refresh from server on a book's page.](https://saga-app.no/screens/release-1.3-also.jpg)
 
 ### Added
 - **Headphone buttons can skip instead of changing chapter.** Turn on Settings → Playback → "Headphone buttons skip", and next and previous on your headphones jump forward and back by your skip lengths, like the player's skip buttons, instead of moving to the next or previous chapter. Car buttons that work over Bluetooth do the same, since Android sends Saga the two the same way. The player's own buttons and Android Auto's screen still change chapter, and the setting is off unless you turn it on. Requested by [@Enagan](https://github.com/Enagan) ([#25](https://github.com/gaut3/saga/issues/25)).
