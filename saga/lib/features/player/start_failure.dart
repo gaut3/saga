@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../../shared/widgets/saga_toast.dart';
+import '../library/file_details_sheet.dart';
 
 /// Why a book wouldn't start, as far as the listener needs to know.
 enum StartFailure {
@@ -30,16 +31,23 @@ StartFailure classifyStartFailure(Object? error) {
 }
 
 /// The toast for a book that wouldn't start. One place, so every launch site
-/// says the same thing for the same cause.
-void showStartFailureToast(BuildContext context, Object? error) {
+/// says the same thing for the same cause. A file too large for the player
+/// gets a headline only; a tap opens the book's file details, which explain
+/// why and what fixes it.
+void showStartFailureToast(
+    BuildContext context, Object? error, String bookRatingKey) {
   switch (classifyStartFailure(error)) {
     case StartFailure.fileTooLarge:
       showSagaToast(
         context,
-        'This file is too large for Android\'s player to open. Re-encoding '
-        'it at 44.1 kHz or splitting it into parts should fix it.',
+        'Too large for Android\'s player · Tap for details',
         isError: true,
-        duration: const Duration(seconds: 7),
+        duration: const Duration(seconds: 5),
+        onTap: () {
+          if (!context.mounted) return;
+          showFileDetailsSheet(context,
+              bookRatingKey: bookRatingKey, failedTooLarge: true);
+        },
       );
     case StartFailure.unknown:
       showSagaToast(

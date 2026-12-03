@@ -39,6 +39,10 @@ class SagaNativePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             }
             "takeLog" -> result.success(SagaWidget.takeLog(context))
             "lastExit" -> result.success(LastExit.describe(context))
+            // The Java heap this process may grow to: Android's per-app limit
+            // (heapgrowthlimit, 256 MB on a Pixel 9 Pro without largeHeap). The
+            // player's MP4 index lives there.
+            "heapLimit" -> result.success(Runtime.getRuntime().maxMemory())
             else -> result.notImplemented()
         }
     }

@@ -36,4 +36,15 @@ class SagaWidgetBridge {
       return null;
     }
   }
+
+  /// The most Java heap this process may use (`Runtime.maxMemory()`), where
+  /// Android's player builds a book's index. Null where it can't be asked
+  /// (iOS, tests).
+  static Future<int?> heapLimitBytes() async {
+    try {
+      return await _channel.invokeMethod<int>('heapLimit');
+    } catch (_) {
+      return null;
+    }
+  }
 }

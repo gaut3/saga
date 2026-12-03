@@ -68,3 +68,13 @@ String maskAddress(String uri) {
     return '[address hidden]';
   }
 }
+
+/// A file size: "2.41 GB", "630 MB", "12 KB". Binary units, as Plex shows
+/// them (its 2.41 GB is 2,590,000,000 bytes).
+String fmtBytes(int bytes) {
+  const kb = 1024, mb = kb * 1024, gb = mb * 1024;
+  if (bytes >= gb) return '${(bytes / gb).toStringAsFixed(2)} GB';
+  if (bytes >= mb) return '${(bytes / mb).round()} MB';
+  if (bytes >= kb) return '${(bytes / kb).round()} KB';
+  return '$bytes B';
+}

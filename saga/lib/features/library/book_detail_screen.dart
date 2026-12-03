@@ -16,6 +16,7 @@ import '../../shared/widgets/meta_chip.dart';
 import '../../shared/widgets/saga_sheet.dart';
 import '../../shared/widgets/saga_toast.dart';
 import 'effective_chapter_count.dart';
+import 'file_details_sheet.dart';
 import '../../core/storage/bookmark_store.dart';
 import '../../core/storage/completed_books_store.dart';
 import '../../core/storage/playback_log_store.dart';
@@ -100,23 +101,39 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> {
     );
   }
 
-  /// The rare actions (the 2.0 spec's ⋯). One so far.
+  /// The rare actions (the 2.0 spec's ⋯).
   void _showMoreSheet() {
     // The tab navigator's inset: system bar, nav bar and mini player.
-    final bottomPad = MediaQuery.of(context).padding.bottom;
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
     showSagaSheet<void>(
       context,
       (ctx) => Padding(
         padding: EdgeInsets.only(bottom: bottomPad),
-        child: ListTile(
-          leading: Icon(Icons.refresh, color: SagaColors.fgMuted),
-          title: const Text('Refresh from server'),
-          subtitle: Text('Fetch this book\'s details and chapters again',
-              style: TextStyle(color: SagaColors.fgMuted)),
-          onTap: () {
-            Navigator.of(ctx).pop();
-            _refreshFromServer();
-          },
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(Icons.refresh, color: SagaColors.fgMuted),
+              title: const Text('Refresh from server'),
+              subtitle: Text('Fetch this book\'s details and chapters again',
+                  style: TextStyle(color: SagaColors.fgMuted)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _refreshFromServer();
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.info_outline, color: SagaColors.fgMuted),
+              title: const Text('File details'),
+              subtitle: Text('Format, size, and whether the phone can open it',
+                  style: TextStyle(color: SagaColors.fgMuted)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                showFileDetailsSheet(context,
+                    bookRatingKey: widget.book.ratingKey);
+              },
+            ),
+          ],
         ),
       ),
     );

@@ -1,8 +1,10 @@
 import 'dart:io' show HttpDate;
 
+import '../audio/audio_file_details.dart';
 import '../diagnostics/app_log.dart';
 import 'models/plex_author.dart';
 import 'models/plex_book.dart';
+import 'models/plex_file_details.dart';
 import 'models/plex_tag.dart';
 import 'models/plex_library.dart';
 import 'models/plex_track.dart';
@@ -156,6 +158,14 @@ class PlexApi {
     return first is Map<String, dynamic>
         ? first
         : Map<String, dynamic>.from(first as Map);
+  }
+
+  /// One track's file facts (codec, sample rate, size…) for the file details
+  /// sheet. A track's full record, like [fetchBookMetadataRaw]'s for a book:
+  /// the audio stream's sample rate and profile are only there.
+  Future<AudioFileDetails?> fetchFileDetails(String trackRatingKey) async {
+    final raw = await fetchBookMetadataRaw(trackRatingKey);
+    return raw == null ? null : audioFileDetailsFromPlex(raw);
   }
 
   Future<List<PlexBook>> fetchCollections(String sectionKey) =>

@@ -94,7 +94,9 @@ Future<bool> _openPlayerAndStart({
     } else if (route.isActive) {
       navigator.removeRoute(route);
     }
-    if (context.mounted) showStartFailureToast(context, startError);
+    if (context.mounted) {
+      showStartFailureToast(context, startError, bookRatingKey);
+    }
   }
   return started;
 }

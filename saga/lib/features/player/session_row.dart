@@ -281,7 +281,7 @@ class SessionRow extends ConsumerWidget {
           from: from,
           onError: (e) => startError = e);
       if (!started && rootContext.mounted) {
-        showStartFailureToast(rootContext, startError);
+        showStartFailureToast(rootContext, startError, bookKey);
       }
       return;
     }

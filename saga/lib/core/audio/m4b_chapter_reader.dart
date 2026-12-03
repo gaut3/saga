@@ -6,6 +6,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../diagnostics/app_log.dart';
+import 'audio_index.dart';
+
+export 'audio_index.dart' show AudioIndexFacts;
 
 class M4bChapter {
   final String title;
@@ -114,23 +117,13 @@ class M4bChapterReader {
 
   static Future<List<M4bChapter>> fromFile(String path) async {
     final notes = <String>[];
-    var total = 0;
+    int? total;
     try {
-      final file = File(path);
-      if (!await file.exists()) return [];
-      total = await file.length();
-      final raf = await file.open();
-      try {
-        Future<Uint8List?> readRange(int start, int length) async {
-          if (start < 0 || start >= total || length <= 0) return null;
-          await raf.setPosition(start);
-          return raf.read(length.clamp(0, total - start));
-        }
-
-        return await _chapters(readRange, total, notes);
-      } finally {
-        await raf.close();
-      }
+      return await _overFile(path, (read, size) {
+            total = size;
+            return _chapters(read, size, notes);
+          }) ??
+          [];
     } catch (e) {
       // Silent "Chapter N missing" reports start here — one line per attempt.
       AppLog.log('chapters', 'parse failed for local file: $e');
@@ -149,30 +142,11 @@ class M4bChapterReader {
     final notes = <String>[];
     int? total;
     try {
-      final dio =
-          Dio(BaseOptions(connectTimeout: const Duration(seconds: 10)));
-
-      // Probe the first bytes for the file size and the moov/mdat order.
-      // Only the headers are used. A server that ignores Range answers with
-      // the whole book, so the body is cut off after the 512 bytes asked for.
-      final probe = await _getBounded(dio, url,
-          range: 'bytes=0-511',
-          headers: headers,
-          limit: 512,
-          truncate: true,
-          receiveTimeout: const Duration(seconds: 10));
-      if (probe == null) return [];
-
-      // Prefer Content-Range, but fall back to Content-Length: a server that
-      // ignores the Range header (or answers 200) still tells us the size, and
-      // without it the moov-at-end path used to be skipped entirely.
-      total = _parseTotal(probe.headers.value('content-range')) ??
-          int.tryParse(probe.headers.value('content-length') ?? '');
-
-      Future<Uint8List?> readRange(int start, int length) =>
-          _fetchRange(dio, url, start, start + length, headers: headers);
-
-      return await _chapters(readRange, total, notes);
+      return await _overUrl(url, headers, (read, size) {
+            total = size;
+            return _chapters(read, size, notes);
+          }) ??
+          [];
     } catch (e) {
       AppLog.log('chapters', 'parse failed for stream: $e');
       return [];
@@ -181,6 +155,130 @@ class M4bChapterReader {
         AppLog.log('chapters', 'stream, ${_size(total)}: ${notes.join('; ')}');
       }
     }
+  }
+
+  /// The audio track's index as Android's player will build it: how many
+  /// frames, at what rate, and whether it sits before or after the audio.
+  /// `audioIndexFits` turns the frame count into "will it open". Null when
+  /// the file isn't an MP4 we can walk (an MP3, a junk prefix, no audio
+  /// track). Never throws.
+  static Future<AudioIndexFacts?> audioIndexFromFile(String path) async {
+    try {
+      return await _overFile<AudioIndexFacts?>(path, _audioIndex);
+    } catch (e) {
+      AppLog.log('file', 'index read failed for local file: $e');
+      return null;
+    }
+  }
+
+  static Future<AudioIndexFacts?> audioIndexFromUrl(
+    String url, {
+    Map<String, String>? headers,
+  }) async {
+    try {
+      return await _overUrl<AudioIndexFacts?>(url, headers, _audioIndex);
+    } catch (e) {
+      AppLog.log('file', 'index read failed for stream: $e');
+      return null;
+    }
+  }
+
+  // ── where the bytes come from ───────────────────────────────────────────────
+
+  /// Runs [body] over ranged reads of a local file. Null if it doesn't exist.
+  static Future<T?> _overFile<T>(String path,
+      Future<T> Function(ByteRangeReader read, int total) body) async {
+    final file = File(path);
+    if (!await file.exists()) return null;
+    final total = await file.length();
+    final raf = await file.open();
+    try {
+      Future<Uint8List?> readRange(int start, int length) async {
+        if (start < 0 || start >= total || length <= 0) return null;
+        await raf.setPosition(start);
+        return raf.read(length.clamp(0, total - start));
+      }
+
+      return await body(readRange, total);
+    } finally {
+      await raf.close();
+    }
+  }
+
+  /// Runs [body] over HTTP range requests. Null if the probe gets no answer.
+  static Future<T?> _overUrl<T>(String url, Map<String, String>? headers,
+      Future<T> Function(ByteRangeReader read, int? total) body) async {
+    final dio = Dio(BaseOptions(connectTimeout: const Duration(seconds: 10)));
+
+    // Probe the first bytes for the file size and the moov/mdat order.
+    // Only the headers are used. A server that ignores Range answers with
+    // the whole book, so the body is cut off after the 512 bytes asked for.
+    final probe = await _getBounded(dio, url,
+        range: 'bytes=0-511',
+        headers: headers,
+        limit: 512,
+        truncate: true,
+        receiveTimeout: const Duration(seconds: 10));
+    if (probe == null) return null;
+
+    // Prefer Content-Range, but fall back to Content-Length: a server that
+    // ignores the Range header (or answers 200) still tells us the size, and
+    // without it the moov-at-end path used to be skipped entirely.
+    final total = _parseTotal(probe.headers.value('content-range')) ??
+        int.tryParse(probe.headers.value('content-length') ?? '');
+
+    Future<Uint8List?> readRange(int start, int length) =>
+        _fetchRange(dio, url, start, start + length, headers: headers);
+
+    return body(readRange, total);
+  }
+
+  // ── the audio track's index ─────────────────────────────────────────────────
+
+  /// Walks to the audio track's `stsz` and reads its 12-byte head, where the
+  /// frame count is. Headers only, like the chapter walk: a dozen small reads
+  /// whatever the length of the book.
+  static Future<AudioIndexFacts?> _audioIndex(
+      ByteRangeReader read, int? total) async {
+    final top = await _boxesIn(read, 0, total ?? _noCeiling);
+    final moov = _firstOfType(top, 'moov');
+    if (moov == null) return null;
+    final mdat = top.indexWhere((b) => b.type == 'mdat');
+    final indexAtFront = mdat < 0 ? null : top.indexOf(moov) < mdat;
+
+    for (final trak in (await _boxesIn(read, moov.start, moov.end))
+        .where((b) => b.type == 'trak')) {
+      final mdia =
+          _firstOfType(await _boxesIn(read, trak.start, trak.end), 'mdia');
+      if (mdia == null) continue;
+      final inMdia = await _boxesIn(read, mdia.start, mdia.end);
+      final hdlr = _firstOfType(inMdia, 'hdlr');
+      final hdlrHead = hdlr == null ? null : await read(hdlr.start, 12);
+      if (hdlrHead == null || hdlrHead.length < 12) continue;
+      if (_cc(hdlrHead, 8) != 'soun') continue;
+
+      final mdhd = _firstOfType(inMdia, 'mdhd');
+      final mdhdHead = mdhd == null ? null : await read(mdhd.start, 32);
+      final minf = _firstOfType(inMdia, 'minf');
+      if (minf == null) continue;
+      final stbl =
+          _firstOfType(await _boxesIn(read, minf.start, minf.end), 'stbl');
+      if (stbl == null) continue;
+      final inStbl = await _boxesIn(read, stbl.start, stbl.end);
+      // stsz: version+flags(4) sample_size(4) sample_count(4).
+      // stz2: version+flags(4) reserved+field_size(4) sample_count(4).
+      final sizes =
+          _firstOfType(inStbl, 'stsz') ?? _firstOfType(inStbl, 'stz2');
+      final head = sizes == null ? null : await read(sizes.start, 12);
+      if (head == null || head.length < 12) continue;
+      return AudioIndexFacts(
+        frames: _u32(head, 8),
+        sampleRate: mdhdHead == null ? null : _timescaleFrom(mdhdHead),
+        indexAtFront: indexAtFront,
+        fileBytes: total,
+      );
+    }
+    return null;
   }
 
   // ── walking the box tree ────────────────────────────────────────────────────
@@ -1081,6 +1179,12 @@ class M4bChapterReader {
   static Future<List<M4bChapter>> parseWithReader(
           ByteRangeReader read, int? total, {List<String>? notes}) =>
       _chapters(read, total, notes ?? <String>[]);
+
+  /// The audio index walk over a test-supplied reader.
+  @visibleForTesting
+  static Future<AudioIndexFacts?> audioIndexWithReader(
+          ByteRangeReader read, int? total) =>
+      _audioIndex(read, total);
 
   /// Synchronous Nero-only parse, kept for the tests that predate chapter-track
   /// support and for callers that only have a moov-sized buffer.

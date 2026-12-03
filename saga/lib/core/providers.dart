@@ -586,6 +586,15 @@ Future<List<M4bChapter>> readEmbeddedChapters(String urlOrPath) =>
         : M4bChapterReader.fromUrl(urlOrPath,
             headers: PlexClient.instance.authHeaders);
 
+/// Reads a file's audio index facts (frame count, sample rate) from where it
+/// is now, the same way as [readEmbeddedChapters]. Null for a file that isn't
+/// an MP4, or when it couldn't be read.
+Future<AudioIndexFacts?> readAudioIndex(String urlOrPath) =>
+    urlOrPath.startsWith('file://')
+        ? M4bChapterReader.audioIndexFromFile(urlOrPath.substring(7))
+        : M4bChapterReader.audioIndexFromUrl(urlOrPath,
+            headers: PlexClient.instance.authHeaders);
+
 /// Reads embedded M4B chapters, with persistent cache.
 /// Pass param as "trackRatingKey|urlOrPath".
 /// On cache hit the network/file is skipped entirely.
