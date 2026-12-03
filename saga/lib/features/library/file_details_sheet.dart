@@ -107,10 +107,7 @@ class _FileDetailsSheetState extends ConsumerState<_FileDetailsSheet> {
         children: [
           const SagaSheetTitle('File details'),
           if (tooLarge)
-            _Warning(
-              title: 'Too large for Android\'s player',
-              body: _tooLargeText(),
-            )
+            _Warning(title: _tooLargeTitle, body: _tooLargeText())
           else if (fit == IndexFit.tight)
             _Warning(title: 'Close to the limit', body: _tightText()),
           if (_loading)
@@ -165,14 +162,29 @@ class _FileDetailsSheetState extends ConsumerState<_FileDetailsSheet> {
     return '$fix, on your server fixes it. Saga can\'t change the file itself.';
   }
 
+  /// The estimate's honesty line. The phone's limit and the frame count are
+  /// real; the memory per frame is ours, measured once (audio_index.dart).
+  static const _estimate = 'This is an estimate from the file\'s frame count '
+      'and this phone\'s memory limit; close to the limit it can go either way.';
+
+  String get _tooLargeTitle => widget.failedTooLarge
+      ? 'Too large for Android\'s player'
+      : 'Probably too large for Android\'s player';
+
   String _tooLargeText() {
     final index = _index;
     final heap = _heapLimit;
+    // After a failed start this is what happened; from the frame count alone
+    // it's a prediction, and says so.
+    final happened = widget.failedTooLarge
+        ? 'Android\'s player ran out of memory opening this file. '
+        : '';
     if (index != null && heap != null) {
-      return 'Android\'s player indexes every audio frame before it plays. '
-          'This file has ${_frames(index.frames)} frames, which need about '
-          '${_mb(audioIndexBytes(index.frames))} of memory, and Android gives '
-          'Saga ${_mb(heap)}. ${_advice()}';
+      return '${happened}Android\'s player indexes every audio frame before '
+          'it plays. This file has ${_frames(index.frames)} frames, which need '
+          'about ${_mb(audioIndexBytes(index.frames))} of memory, and Android '
+          'gives Saga ${_mb(heap)}. ${_advice()}'
+          '${widget.failedTooLarge ? '' : '\n\n$_estimate'}';
     }
     return 'Android\'s player ran out of memory reading this file\'s index, '
         'which lists every audio frame. A long book at a high sample rate '
@@ -184,8 +196,9 @@ class _FileDetailsSheetState extends ConsumerState<_FileDetailsSheet> {
     return 'Android\'s player indexes every audio frame before it plays. '
         'This file\'s ${_frames(index.frames)} frames need about '
         '${_mb(audioIndexBytes(index.frames))} of the ${_mb(_heapLimit!)} '
-        'Android gives Saga. It opens, but leaves little memory while it '
-        'plays, and may not open on a phone with less. ${_advice()}';
+        'Android gives Saga. It should open, but leaves little memory while '
+        'it plays, and may not open on a phone with less. ${_advice()}'
+        '\n\n$_estimate';
   }
 
   static String _frames(int n) => n >= 1000000

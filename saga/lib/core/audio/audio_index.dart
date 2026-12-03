@@ -36,6 +36,17 @@ class AudioIndexFacts {
 /// 239 MB of 256 while playing, ~35 B a frame over a ~3 MB idle heap. The
 /// arrays alone are 28 B; the rest is the sample table read whole and the
 /// edit-list copy.
+///
+/// So every verdict is an estimate: the heap limit and the frame count are
+/// real, this isn't. A file laid out differently (one frame per chunk, no
+/// edit list) costs a few bytes more or less, and it belongs to Media3 1.4.1.
+/// **Re-measure after a just_audio/Media3 bump**: make the pair
+///   ffmpeg -f lavfi -i "sine=frequency=440:sample_rate=$RATE:duration=155058"
+///     -c:a aac -profile:a aac_low -ac 1 -b:a 24k out.m4a
+/// at 96000 and 44100, put them on a Plex server, play each on a phone with a
+/// 256 MB heap, and read `adb shell dumpsys meminfo com.gaut3.saga` (Java Heap)
+/// while the 44.1 kHz one plays. The 96 kHz one must still fail with
+/// OutOfMemoryError in the diagnostics log's `cause:`.
 const int indexBytesPerFrame = 36;
 
 /// Past this share of the heap the book still opened in testing, but leaves
