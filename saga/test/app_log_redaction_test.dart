@@ -41,6 +41,23 @@ void main() {
     expect(out, contains('/library/sections'));
   });
 
+  test('a player error cause from the native side does not leak the host', () {
+    // The vendored just_audio sends ExoPlayer's cause chain in the error's
+    // details; the stream-error line prints the whole PlatformException.
+    AppLog.log(
+      'playback',
+      'stream error: PlatformException(0, Source error, {index: 0, cause: '
+          'ERROR_CODE_IO_NETWORK_CONNECTION_FAILED; HttpDataSourceException: '
+          'java.net.ConnectException: Unable to connect to '
+          'https://plex.example.com:32400/library/parts/298424/1796242509/'
+          'file.m4a}, null)',
+    );
+    final out = AppLog.dump();
+    expect(out, isNot(contains('plex.example.com')));
+    expect(out, contains('ERROR_CODE_IO_NETWORK_CONNECTION_FAILED'));
+    expect(out, contains('/library/parts/298424'));
+  });
+
   test('a bare custom hostname is masked, not just a bare IP', () {
     // Not everyone reaches their server by IP or plex.direct. The old rules
     // knew those two shapes and nothing else, so someone on their own domain

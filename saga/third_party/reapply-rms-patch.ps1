@@ -63,6 +63,7 @@ $checks = @(
     @{ File = 'AudioPlayer.java';     Pattern = 'TeeAudioProcessor';             Why = 'tee prepended to processor chain' },
     @{ File = 'AudioPlayer.java';     Pattern = 'AUDIO_OFFLOAD_MODE_DISABLED';   Why = 'offload disabled (tap needs PCM)' },
     @{ File = 'AudioPlayer.java';     Pattern = 'WAKE_MODE_NETWORK';             Why = 'WifiLock during network playback' },
+    @{ File = 'AudioPlayer.java';     Pattern = 'describeError';                 Why = 'playback error cause sent to Dart' },
     @{ File = 'AudioPlayer.java';     Pattern = '// Saga';                       Why = 'patch comment markers' },
     @{ File = 'JustAudioPlugin.java'; Pattern = 'com\.ryanheise\.just_audio\.rms'; Why = 'global RMS EventChannel' },
     @{ File = 'JustAudioPlugin.java'; Pattern = '// Saga';                       Why = 'patch comment marker' }

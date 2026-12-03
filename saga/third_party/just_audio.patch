@@ -1,8 +1,16 @@
 diff --git a/android/src/main/java/com/ryanheise/just_audio/AudioPlayer.java b/android/src/main/java/com/ryanheise/just_audio/AudioPlayer.java
-index 590bab3..78c74dc 100644
+index 590bab3..abbee58 100644
 --- a/android/src/main/java/com/ryanheise/just_audio/AudioPlayer.java
 +++ b/android/src/main/java/com/ryanheise/just_audio/AudioPlayer.java
-@@ -102,6 +102,11 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
+@@ -9,6 +9,7 @@ import android.os.Build;
+ import android.os.Handler;
+ import android.os.Looper;
+ import androidx.media3.common.C;
++import androidx.media3.common.Format;
+ import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl;
+ import androidx.media3.exoplayer.DefaultLoadControl;
+ import androidx.media3.exoplayer.ExoPlaybackException;
+@@ -102,6 +103,11 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
  
      private ExoPlayer player;
      private Integer audioSessionId;
@@ -14,7 +22,7 @@ index 590bab3..78c74dc 100644
      private MediaSource mediaSource;
      private Integer currentIndex;
      private final Handler handler = new Handler(Looper.getMainLooper());
-@@ -302,10 +307,8 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
+@@ -302,10 +308,8 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
      }
  
      private boolean updateCurrentIndex() {
@@ -27,7 +35,49 @@ index 590bab3..78c74dc 100644
              currentIndex = newIndex;
              return true;
          }
-@@ -765,11 +768,16 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
+@@ -386,10 +390,10 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
+                 Log.e(TAG, "default ExoPlaybackException: " + exoError.getUnexpectedException().getMessage());
+             }
+             // TODO: send both errorCode and type
+-            sendError(String.valueOf(exoError.type), exoError.getMessage(), mapOf("index", currentIndex));
++            sendError(String.valueOf(exoError.type), exoError.getMessage(), mapOf("index", currentIndex, "cause", describeError(error)));
+         } else {
+             Log.e(TAG, "default PlaybackException: " + error.getMessage());
+-            sendError(String.valueOf(error.errorCode), error.getMessage(), mapOf("index", currentIndex));
++            sendError(String.valueOf(error.errorCode), error.getMessage(), mapOf("index", currentIndex, "cause", describeError(error)));
+         }
+         errorCount++;
+         if (player.hasNextMediaItem() && currentIndex != null && errorCount <= 5) {
+@@ -405,6 +409,28 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
+         }
+     }
+ 
++    // Saga: why playback failed, for the app's diagnostics log. The message
++    // above is only the error type ("Source error"); what actually went wrong
++    // (unrecognized container, parser failure, no decoder for the codec, out
++    // of memory) sits in the cause chain, which upstream writes to logcat
++    // only. Hosts in URLs are redacted on the Dart side (AppLog).
++    private static String describeError(PlaybackException error) {
++        StringBuilder sb = new StringBuilder(error.getErrorCodeName());
++        if (error instanceof ExoPlaybackException) {
++            Format format = ((ExoPlaybackException) error).rendererFormat;
++            if (format != null) {
++                sb.append("; format: ").append(Format.toLogString(format));
++            }
++        }
++        Throwable t = error.getCause();
++        for (int i = 0; t != null && i < 4; i++, t = t.getCause()) {
++            sb.append("; ").append(t.getClass().getSimpleName());
++            if (t.getMessage() != null) sb.append(": ").append(t.getMessage());
++        }
++        String s = sb.toString().replace('\n', ' ');
++        return s.length() > 800 ? s.substring(0, 800) + "..." : s;
++    }
++
+     private void completeSeek() {
+         seekPos = null;
+         seekResult.success(new HashMap<String, Object>());
+@@ -765,13 +791,18 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
  
      private void ensurePlayerInitialized() {
          if (player == null) {
@@ -45,7 +95,9 @@ index 590bab3..78c74dc 100644
 +            // is already declared by the app.
 +            builder.setWakeMode(C.WAKE_MODE_NETWORK);
              player = builder.build();
-@@ -791,7 +794,12 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
+             // The latest ExoPlayer enables offload scheduling by default but
+             // it doesn't support gapless playback below SDK level 33 or speec
+@@ -791,7 +822,12 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                          new AudioOffloadPreferences.Builder()
                              .setIsGaplessSupportRequired(!offloadSchedulingEnabled)
                              .setIsSpeedChangeSupportRequired(!offloadSchedulingEnabled)
@@ -59,7 +111,7 @@ index 590bab3..78c74dc 100644
                              .build()
                      )
                      .build()
-@@ -801,6 +809,91 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
+@@ -801,6 +837,91 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
          }
      }
  
@@ -151,7 +203,7 @@ index 590bab3..78c74dc 100644
      private void setAudioAttributes(int contentType, int flags, int usage) {
          AudioAttributes.Builder builder = new AudioAttributes.Builder();
          builder.setContentType(contentType);
-@@ -886,7 +979,6 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
+@@ -886,7 +1007,6 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
      // broadcastPendingPlaybackEvent, only the last event is
      // broadcast.
      private void enqueuePlaybackEvent() {
@@ -159,7 +211,7 @@ index 590bab3..78c74dc 100644
          pendingPlaybackEvent = createPlaybackEvent();
      }
  
-@@ -1095,7 +1187,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
+@@ -1095,7 +1215,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
  
      static Map<String, Object> mapOf(Object... args) {
          Map<String, Object> map = new HashMap<>();

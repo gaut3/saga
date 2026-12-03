@@ -5,6 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [Unreleased]
+
+### Changed
+- **The diagnostics log says why a book won't play.** When Android's player refuses a book, the log used to say only "Source error", the same for every cause. It now also records what went wrong underneath, such as a format the phone can't decode or a file it can't read, so a report with the log attached can be answered without guessing. As before, your server address and sign-in are removed from the log. Prompted by [@cscott0108](https://github.com/cscott0108) ([#34](https://github.com/gaut3/saga/issues/34)).
+
 ## [1.3.0] - 2026-11-30
 
 ![Saga 1.3: Settings regrouped, Plex kept in step. The sleep timer and playback speed sheets with their new − and + buttons, beside the Settings screen with one row per page.](https://saga-app.no/screens/release-1.3-hero.jpg)

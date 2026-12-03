@@ -9,6 +9,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import androidx.media3.common.C;
+import androidx.media3.common.Format;
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlaybackException;
@@ -389,10 +390,10 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                 Log.e(TAG, "default ExoPlaybackException: " + exoError.getUnexpectedException().getMessage());
             }
             // TODO: send both errorCode and type
-            sendError(String.valueOf(exoError.type), exoError.getMessage(), mapOf("index", currentIndex));
+            sendError(String.valueOf(exoError.type), exoError.getMessage(), mapOf("index", currentIndex, "cause", describeError(error)));
         } else {
             Log.e(TAG, "default PlaybackException: " + error.getMessage());
-            sendError(String.valueOf(error.errorCode), error.getMessage(), mapOf("index", currentIndex));
+            sendError(String.valueOf(error.errorCode), error.getMessage(), mapOf("index", currentIndex, "cause", describeError(error)));
         }
         errorCount++;
         if (player.hasNextMediaItem() && currentIndex != null && errorCount <= 5) {
@@ -406,6 +407,28 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                 player.seekTo(nextIndex, 0);
             }
         }
+    }
+
+    // Saga: why playback failed, for the app's diagnostics log. The message
+    // above is only the error type ("Source error"); what actually went wrong
+    // (unrecognized container, parser failure, no decoder for the codec, out
+    // of memory) sits in the cause chain, which upstream writes to logcat
+    // only. Hosts in URLs are redacted on the Dart side (AppLog).
+    private static String describeError(PlaybackException error) {
+        StringBuilder sb = new StringBuilder(error.getErrorCodeName());
+        if (error instanceof ExoPlaybackException) {
+            Format format = ((ExoPlaybackException) error).rendererFormat;
+            if (format != null) {
+                sb.append("; format: ").append(Format.toLogString(format));
+            }
+        }
+        Throwable t = error.getCause();
+        for (int i = 0; t != null && i < 4; i++, t = t.getCause()) {
+            sb.append("; ").append(t.getClass().getSimpleName());
+            if (t.getMessage() != null) sb.append(": ").append(t.getMessage());
+        }
+        String s = sb.toString().replace('\n', ' ');
+        return s.length() > 800 ? s.substring(0, 800) + "..." : s;
     }
 
     private void completeSeek() {
