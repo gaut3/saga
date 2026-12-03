@@ -16,6 +16,7 @@ import 'open_player.dart';
 import 'player_provider.dart';
 import 'session_place.dart';
 import 'session_preview.dart';
+import 'start_failure.dart';
 
 /// One listening session — when, where in the book it ran, how long — with
 /// the two things a listener does with it: **preview** (the mark: ~30 s
@@ -272,15 +273,15 @@ class SessionRow extends ConsumerWidget {
 
     if (overPlayer) {
       // startBook never throws — it logs and returns false.
+      Object? startError;
       final started = await startBook(
           service: service,
           bookRatingKey: bookKey,
           tracks: found.tracks,
-          from: from);
+          from: from,
+          onError: (e) => startError = e);
       if (!started && rootContext.mounted) {
-        showSagaToast(rootContext,
-            'Couldn\'t load this book — is the server reachable?',
-            isError: true);
+        showStartFailureToast(rootContext, startError);
       }
       return;
     }

@@ -188,7 +188,8 @@ class BookStartPoint {
 /// 1); the widget, headset, car and session restore leave it false.
 ///
 /// Returns false when the book couldn't be started; the caller decides whether
-/// that deserves a message.
+/// that deserves a message. [onError] receives the error, when there was one,
+/// for `showStartFailureToast` to say what went wrong.
 Future<bool> startBook({
   required AudioPlayerService service,
   required String bookRatingKey,
@@ -197,6 +198,7 @@ Future<bool> startBook({
   LaunchPlayback playback = LaunchPlayback.start,
   bool isAutoReload = false,
   bool inApp = false,
+  void Function(Object error)? onError,
 }) async {
   try {
     // An in-app resume checks the server (sync rule 1), before the load
@@ -243,6 +245,7 @@ Future<bool> startBook({
     return true;
   } catch (e) {
     AppLog.log('playback', 'start failed for book $bookRatingKey: $e');
+    onError?.call(e);
     return false;
   }
 }

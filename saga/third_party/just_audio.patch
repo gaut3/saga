@@ -1,5 +1,5 @@
 diff --git a/android/src/main/java/com/ryanheise/just_audio/AudioPlayer.java b/android/src/main/java/com/ryanheise/just_audio/AudioPlayer.java
-index 590bab3..abbee58 100644
+index 590bab3..a5c0cea 100644
 --- a/android/src/main/java/com/ryanheise/just_audio/AudioPlayer.java
 +++ b/android/src/main/java/com/ryanheise/just_audio/AudioPlayer.java
 @@ -9,6 +9,7 @@ import android.os.Build;
@@ -48,7 +48,7 @@ index 590bab3..abbee58 100644
          }
          errorCount++;
          if (player.hasNextMediaItem() && currentIndex != null && errorCount <= 5) {
-@@ -405,6 +409,28 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
+@@ -405,6 +409,36 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
          }
      }
  
@@ -65,10 +65,18 @@ index 590bab3..abbee58 100644
 +                sb.append("; format: ").append(Format.toLogString(format));
 +            }
 +        }
++        // A wrapper usually quotes its cause ("Unexpected OutOfMemoryError:
++        // <message>"), so a message already said is left out: the class name
++        // alone still shows the chain.
++        String said = "";
 +        Throwable t = error.getCause();
 +        for (int i = 0; t != null && i < 4; i++, t = t.getCause()) {
 +            sb.append("; ").append(t.getClass().getSimpleName());
-+            if (t.getMessage() != null) sb.append(": ").append(t.getMessage());
++            String msg = t.getMessage();
++            if (msg != null && !said.contains(msg)) {
++                sb.append(": ").append(msg);
++                said = msg;
++            }
 +        }
 +        String s = sb.toString().replace('\n', ' ');
 +        return s.length() > 800 ? s.substring(0, 800) + "..." : s;
@@ -77,7 +85,7 @@ index 590bab3..abbee58 100644
      private void completeSeek() {
          seekPos = null;
          seekResult.success(new HashMap<String, Object>());
-@@ -765,13 +791,18 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
+@@ -765,13 +799,18 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
  
      private void ensurePlayerInitialized() {
          if (player == null) {
@@ -97,7 +105,7 @@ index 590bab3..abbee58 100644
              player = builder.build();
              // The latest ExoPlayer enables offload scheduling by default but
              // it doesn't support gapless playback below SDK level 33 or speec
-@@ -791,7 +822,12 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
+@@ -791,7 +830,12 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                          new AudioOffloadPreferences.Builder()
                              .setIsGaplessSupportRequired(!offloadSchedulingEnabled)
                              .setIsSpeedChangeSupportRequired(!offloadSchedulingEnabled)
@@ -111,7 +119,7 @@ index 590bab3..abbee58 100644
                              .build()
                      )
                      .build()
-@@ -801,6 +837,91 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
+@@ -801,6 +845,91 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
          }
      }
  
@@ -203,7 +211,7 @@ index 590bab3..abbee58 100644
      private void setAudioAttributes(int contentType, int flags, int usage) {
          AudioAttributes.Builder builder = new AudioAttributes.Builder();
          builder.setContentType(contentType);
-@@ -886,7 +1007,6 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
+@@ -886,7 +1015,6 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
      // broadcastPendingPlaybackEvent, only the last event is
      // broadcast.
      private void enqueuePlaybackEvent() {
@@ -211,7 +219,7 @@ index 590bab3..abbee58 100644
          pendingPlaybackEvent = createPlaybackEvent();
      }
  
-@@ -1095,7 +1215,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
+@@ -1095,7 +1223,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
  
      static Map<String, Object> mapOf(Object... args) {
          Map<String, Object> map = new HashMap<>();

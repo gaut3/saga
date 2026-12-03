@@ -422,10 +422,18 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                 sb.append("; format: ").append(Format.toLogString(format));
             }
         }
+        // A wrapper usually quotes its cause ("Unexpected OutOfMemoryError:
+        // <message>"), so a message already said is left out: the class name
+        // alone still shows the chain.
+        String said = "";
         Throwable t = error.getCause();
         for (int i = 0; t != null && i < 4; i++, t = t.getCause()) {
             sb.append("; ").append(t.getClass().getSimpleName());
-            if (t.getMessage() != null) sb.append(": ").append(t.getMessage());
+            String msg = t.getMessage();
+            if (msg != null && !said.contains(msg)) {
+                sb.append(": ").append(msg);
+                said = msg;
+            }
         }
         String s = sb.toString().replace('\n', ' ');
         return s.length() > 800 ? s.substring(0, 800) + "..." : s;

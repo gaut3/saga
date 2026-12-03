@@ -10,6 +10,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Changed
 - **The diagnostics log says why a book won't play.** When Android's player refuses a book, the log used to say only "Source error", the same for every cause. It now also records what went wrong underneath, such as a format the phone can't decode or a file it can't read, so a report with the log attached can be answered without guessing. As before, your server address and sign-in are removed from the log. Prompted by [@cscott0108](https://github.com/cscott0108) ([#34](https://github.com/gaut3/saga/issues/34)).
 
+### Fixed
+- **A book too large for Android's player no longer blames your server.** Android's player reads an index of every bit of audio in a file before it plays any of it, and a very long book at a high sample rate (43 hours at 96 kHz, say) needs more memory for that index than Android gives an app. Saga then said "Couldn't load this book — is the server reachable?", which sent you looking at a server that was fine. It now says the file is too large for Android's player, and that re-encoding it at 44.1 kHz or splitting it into parts fixes it. Saga can't change the file itself; that part is on your server. Reported by [@cscott0108](https://github.com/cscott0108) ([#34](https://github.com/gaut3/saga/issues/34)).
+
 ## [1.3.0] - 2026-11-30
 
 ![Saga 1.3: Settings regrouped, Plex kept in step. The sleep timer and playback speed sheets with their new − and + buttons, beside the Settings screen with one row per page.](https://saga-app.no/screens/release-1.3-hero.jpg)

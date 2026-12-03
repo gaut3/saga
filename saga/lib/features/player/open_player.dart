@@ -4,10 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/diagnostics/app_log.dart';
 import '../../core/plex/models/plex_track.dart';
-import '../../shared/widgets/saga_toast.dart';
 import 'book_launch.dart';
 import 'player_screen.dart';
 import 'player_service.dart';
+import 'start_failure.dart';
 
 /// Pushes the full-screen player and starts a book through [startBook] —
 /// and, the part every call site got wrong on its own, takes the player back
@@ -74,6 +74,7 @@ Future<bool> _openPlayerAndStart({
   }
 
   // startBook never throws — it logs and returns false.
+  Object? startError;
   final started = tracks.isNotEmpty &&
       await startBook(
         service: service,
@@ -82,6 +83,7 @@ Future<bool> _openPlayerAndStart({
         from: from,
         playback: playback,
         inApp: true,
+        onError: (e) => startError = e,
       );
 
   if (!started) {
@@ -92,11 +94,7 @@ Future<bool> _openPlayerAndStart({
     } else if (route.isActive) {
       navigator.removeRoute(route);
     }
-    if (context.mounted) {
-      showSagaToast(
-          context, 'Couldn\'t load this book — is the server reachable?',
-          isError: true);
-    }
+    if (context.mounted) showStartFailureToast(context, startError);
   }
   return started;
 }
