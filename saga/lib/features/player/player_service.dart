@@ -2610,8 +2610,29 @@ class AudioPlayerService extends BaseAudioHandler with SeekHandler {
       // Heals a platform session rebuilt mid-listen (see republishNowPlaying)
       // within one tick, before the user ever hits a dead button.
       republishNowPlaying();
+      _retryMissingArtwork();
       _saveAndReportPosition(trigger: 'tick', state: 'playing');
     });
+  }
+
+  /// When the last cover fetch for a book with no cover was tried, so a
+  /// server that stays unreachable is asked once a minute, not every tick.
+  DateTime? _lastArtworkRetry;
+
+  /// The cover is fetched once, at load. If that one try fails — an
+  /// auto-advance to the next book overnight, screen off — nothing else asks
+  /// again until the app is opened or the server address changes, and the
+  /// lock screen plays a whole book without its cover. Called from the
+  /// progress tick, so it only runs while a book is audibly playing.
+  void _retryMissingArtwork() {
+    if (mediaItem.value == null || mediaItem.value!.artUri != null) return;
+    final now = DateTime.now();
+    final last = _lastArtworkRetry;
+    if (last != null && now.difference(last) < const Duration(minutes: 1)) {
+      return;
+    }
+    _lastArtworkRetry = now;
+    refreshArtwork();
   }
 
   /// [trigger] says what asked for the save, for the developer options'

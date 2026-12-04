@@ -5,6 +5,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 
+import '../diagnostics/app_log.dart';
+
 import 'server_scope.dart';
 
 class ArtworkCache {
@@ -38,6 +40,11 @@ class ArtworkCache {
   /// listener both prefetch the book's cover, and two writers into one file is
   /// how a cover gets corrupted — and a cover on disk is served forever.
   static final Map<String, Future<Uri?>> _inFlight = {};
+
+  /// Covers whose failed download is already in the log this session. The
+  /// player retries a missing cover once a minute; a night of an unreachable
+  /// server would otherwise push the rest of the 400-line log out.
+  static final Set<String> _failureLogged = {};
 
   static Future<void> init() async {
     final base = await getApplicationDocumentsDirectory();
@@ -242,8 +249,16 @@ class ArtworkCache {
       // this is one directory listing per *new* cover, unawaited, never on the
       // read path.
       unawaited(prune());
+      _failureLogged.remove(filePath);
       return file.uri;
-    } catch (_) {
+    } catch (e) {
+      // The kind of failure only: the URL names the server and the book.
+      if (_failureLogged.add(filePath)) {
+        final status = e is DioException ? e.response?.statusCode : null;
+        final kind = e is DioException ? e.type.name : '${e.runtimeType}';
+        AppLog.log('artwork',
+            'cover download failed: $kind${status == null ? '' : ' $status'}');
+      }
       try {
         if (await part.exists()) await part.delete();
       } catch (_) {}

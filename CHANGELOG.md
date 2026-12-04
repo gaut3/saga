@@ -15,6 +15,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 - **A book too large for Android's player no longer blames your server.** Android's player reads an index of every bit of audio in a file before it plays any of it, and a very long book at a high sample rate (43 hours at 96 kHz, say) needs more memory for that index than Android gives an app. Saga then said "Couldn't load this book — is the server reachable?", which sent you looking at a server that was fine. It now says the file is too large for Android's player; tap the message and the book's file details explain why, and that re-encoding it at a lower sample rate or splitting it into parts fixes it. Saga can't change the file itself; that part is on your server. Reported by [@cscott0108](https://github.com/cscott0108) ([#34](https://github.com/gaut3/saga/issues/34)).
+- **The next book's cover should no longer go missing.** Saga fetched a book's cover once, when the book started. If that one try failed, as it could when the next book in a series started by itself with the phone locked, the lock screen and the notification showed no cover for that whole book, until you opened Saga. Saga now tries again every minute while the book plays, and the diagnostics log says why a cover couldn't be fetched.
 
 ## [1.3.0] - 2026-11-30
 
