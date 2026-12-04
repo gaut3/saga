@@ -111,7 +111,14 @@ class _MainShellState extends ConsumerState<MainShell>
   void _onNetworkChanged() {
     _networkRecheck?.cancel();
     _networkRecheck = Timer(const Duration(seconds: 3), () {
-      if (mounted) ref.read(recheckServerProvider)('network changed');
+      if (!mounted) return;
+      // Then a missing cover is tried again even when the address stays the
+      // same: a book that started mid-handoff (the next book of a series,
+      // arriving at work) lost its one try, and the listener above only
+      // fires when the address moves.
+      final player = ref.read(playerServiceProvider);
+      ref.read(recheckServerProvider)('network changed')
+          .then((_) => player.refreshArtwork());
     });
   }
 
