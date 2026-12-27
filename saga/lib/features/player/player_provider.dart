@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../core/audio/m4b_chapter_reader.dart';
 import '../../core/book_refresh.dart';
 import '../../core/cast/cast_service.dart';
+import '../../core/download_state.dart';
 import '../../core/diagnostics/app_log.dart';
 import '../../core/plex/models/plex_track.dart';
 import '../../core/plex/plex_client.dart';
@@ -247,16 +248,10 @@ class DownloadState {
       );
 }
 
-/// True when every track of the book is downloaded. When the expected total is
-/// unknown (book downloaded before the track cache existed and not yet
-/// backfilled), falls back to the old optimistic "has any download" behavior.
+/// True when every track of the book is downloaded ([bookDownloadState]).
 /// Callers must watch [downloadNotifierProvider] for reactivity.
-bool isBookFullyDownloaded(String bookRatingKey) {
-  final have = BookDownloadStore.downloadedCount(bookRatingKey);
-  if (have == 0) return false;
-  final expected = TrackCacheStore.trackCount(bookRatingKey);
-  return expected == null ? true : have >= expected;
-}
+bool isBookFullyDownloaded(String bookRatingKey) =>
+    bookDownloadState(bookRatingKey).isDone;
 
 class DownloadNotifier extends StateNotifier<DownloadState> {
   final Ref _ref;
