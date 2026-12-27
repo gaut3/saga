@@ -207,6 +207,9 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
 
   final List<_Job> _queue = [];
   final Map<String, Future<void>> _running = {};
+
+  /// The book of each running file.
+  final Map<String, String> _runningJobs = {};
   final Map<String, CancelToken> _tokens = {};
   final Map<String, Completer<void>> _sleeps = {};
 
@@ -298,29 +301,51 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     ));
   }
 
-  /// The notification's Stop: the run's books pause. Their files stay as
-  /// they are (half-done ones kept to resume from); Download on the book
-  /// carries on, and a restart doesn't.
+  /// The notification's Stop: every book in the run pauses ([pauseBooks]).
   Future<void> stopRun() async {
     final books = {
       ...state.batch,
       ..._queue.map((j) => j.book),
     };
     AppLog.log('download', 'stopped from the notification: ${books.length} books');
+    await pauseBooks(books);
+  }
+
+  /// [books] pause: their files stay as they are (half-done ones kept to
+  /// resume from); Download on the book carries on, a restart doesn't.
+  Future<void> pauseBooks(Set<String> books) async {
     for (final b in books) {
       await BookDownloadStore.setIntent(b, BookDownloadIntent.paused);
     }
     _queue.removeWhere((j) => books.contains(j.book));
-    for (final t in _tokens.values) {
-      t.cancel();
+    final running = <String>{};
+    for (final f in _runningJobs.entries) {
+      if (books.contains(f.value)) {
+        running.add(f.key);
+        _tokens[f.key]?.cancel();
+        if (_sleeps[f.key] case final c? when !c.isCompleted) c.complete();
+      }
     }
     state = state.copyWith(
       progress: {
         for (final e in state.progress.entries)
-          if (_running.containsKey(e.key)) e.key: e.value,
+          if (!_bookOf(e.key, books) || running.contains(e.key)) e.key: e.value,
       },
     );
     _pump();
+  }
+
+  /// Whether [trackKey] belongs to one of [books], by the queue's and the
+  /// running files' books, else the track caches.
+  bool _bookOf(String trackKey, Set<String> books) {
+    if (_runningJobs[trackKey] case final b?) return books.contains(b);
+    for (final b in books) {
+      if (TrackCacheStore.load(b)?.any((t) => t.ratingKey == trackKey) ??
+          false) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Android ended the download service: data sync's 6 h a day (Android
@@ -602,8 +627,10 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     while (_running.length < _maxConcurrent && _queue.isNotEmpty) {
       final job = _queue.removeAt(0);
       final key = job.track.ratingKey;
+      _runningJobs[key] = job.book;
       _running[key] = _run(job).whenComplete(() {
         _running.remove(key);
+        _runningJobs.remove(key);
         _pump();
       });
     }

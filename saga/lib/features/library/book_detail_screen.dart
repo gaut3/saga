@@ -618,99 +618,183 @@ class _DownloadBookButton extends ConsumerWidget {
     if (tracks.isEmpty) return const SizedBox.shrink();
 
     final downloadState = ref.watch(downloadNotifierProvider);
-    final downloadedCount =
-        tracks.where((t) => downloadState.completed.contains(t.ratingKey)).length;
-    final inProgressCount = tracks
-        .where((t) => downloadState.progress.containsKey(t.ratingKey))
-        .length;
-    final total = tracks.length;
-    final allDone = downloadedCount == total;
+    final notifier = ref.read(downloadNotifierProvider.notifier);
+    // The one answer every screen gives (download_state.dart), with one
+    // guard: "downloading" also needs a file running now. A record left
+    // "downloading" by a killed process is picked up at start, and until
+    // then it reads as paused, not as a spinner nothing moves.
+    final s = bookDownloadState(book.ratingKey);
+    final running =
+        tracks.any((t) => downloadState.progress.containsKey(t.ratingKey));
+    final kind = s.kind == BookDownloadKind.downloading && !running
+        ? BookDownloadKind.paused
+        : s.kind;
+    final fraction = downloadFraction([book.ratingKey], downloadState) ?? 0.0;
+    final left = (s.totalFiles ?? tracks.length) - s.doneFiles;
 
-    // The same count as the nav bar's ring (downloadFraction).
-    final markProgress =
-        downloadFraction([book.ratingKey], downloadState) ?? 0.0;
+    void download() => notifier.downloadBook(book.ratingKey, tracks);
 
-    if (allDone) {
-      Future<void> confirmDelete() async {
-        final confirmed = await confirmDialog(
-          context,
-          title: 'Delete offline copy?',
-          message: 'Remove the downloaded audio from your device. '
-              'You can download it again any time.',
-          confirmLabel: 'Delete',
-          confirmColor: Colors.redAccent,
-        );
-        if (confirmed && context.mounted) {
-          await ref
-              .read(downloadNotifierProvider.notifier)
-              .deleteBook(book.ratingKey, tracks);
-        }
+    Future<void> remove() async {
+      final confirmed = await confirmDialog(
+        context,
+        title: s.isDone ? 'Delete offline copy?' : 'Remove this download?',
+        message: s.isDone
+            ? 'Remove the downloaded audio from your device. '
+                'You can download it again any time.'
+            : 'Stop downloading, and remove the files already on your '
+                'device. You can download it again any time.',
+        confirmLabel: s.isDone ? 'Delete' : 'Remove',
+        confirmColor: Colors.redAccent,
+      );
+      if (confirmed && context.mounted) {
+        await notifier.deleteBook(book.ratingKey, tracks);
       }
+    }
 
-      return SizedBox(
-        width: double.infinity,
-        child: OutlinedButton.icon(
-          onPressed: confirmDelete,
-          icon: const Icon(Icons.download_done, size: 18),
-          label: const Text('Downloaded'),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: SagaColors.accent,
-            side: BorderSide(color: SagaColors.accent.withValues(alpha: 0.5)),
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    // A download under way or part-done offers its two ways on (the
+    // handoff's "icon row items toggle in place": no separate remove button).
+    void choose(List<({IconData icon, String title, String? subtitle, VoidCallback onTap})> rows) {
+      final bottomPad = MediaQuery.paddingOf(context).bottom;
+      showSagaSheet<void>(
+        context,
+        (ctx) => Padding(
+          padding: EdgeInsets.only(bottom: bottomPad),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final r in rows)
+                ListTile(
+                  leading: Icon(r.icon, color: SagaColors.fgMuted),
+                  title: Text(r.title),
+                  subtitle: r.subtitle == null
+                      ? null
+                      : Text(r.subtitle!,
+                          style: TextStyle(color: SagaColors.fgMuted)),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    r.onTap();
+                  },
+                ),
+            ],
           ),
         ),
       );
     }
 
-    final failedCount =
-        tracks.where((t) => downloadState.failed.contains(t.ratingKey)).length;
-    final isDownloading = inProgressCount > 0;
-    // Held, not failed: no Wi-Fi under Wi-Fi only, no network, no room.
-    // A tap tries again now.
-    final waitingFor = isDownloading
-        ? null
-        : bookDownloadState(book.ratingKey).waitingFor;
-    final showFailed = failedCount > 0 && waitingFor == null;
-    final pct = (markProgress * 100).round();
-    final label = isDownloading
-        ? 'Downloading $pct%…'
-        : waitingFor != null
-            ? waitingLabel(waitingFor)
-            : failedCount > 0
-            ? 'Retry $failedCount failed'
-            : downloadedCount > 0
-                ? 'Download remaining (${total - downloadedCount})'
-                : 'Download book';
+    final removeRow = (
+      icon: Icons.delete_outline,
+      title: s.isDone || s.hasFiles ? 'Remove download' : 'Cancel download',
+      subtitle: s.hasFiles
+          ? '${s.doneFiles} of ${s.totalFiles ?? tracks.length} files on this phone'
+          : null,
+      onTap: () => remove(),
+    );
 
+    final (String label, Widget icon, VoidCallback onPressed, bool accent, bool warn) =
+        switch (kind) {
+      BookDownloadKind.done => (
+          'Downloaded',
+          const Icon(Icons.download_done, size: 18),
+          () => remove(),
+          true,
+          false,
+        ),
+      BookDownloadKind.downloading => (
+          'Downloading ${(fraction * 100).round()}%…',
+          AnimatedSagaMark(
+              size: 18, state: SagaMarkState.downloading, progress: fraction),
+          () => choose([
+                (
+                  icon: Icons.pause,
+                  title: 'Pause',
+                  subtitle: 'Keep what\'s downloaded and carry on later',
+                  onTap: () => notifier.pauseBooks({book.ratingKey}),
+                ),
+                removeRow,
+              ]),
+          false,
+          false,
+        ),
+      BookDownloadKind.waiting => (
+          waitingLabel(s.waitingFor!),
+          const Icon(Icons.hourglass_empty, size: 18),
+          () => choose([
+                (
+                  icon: Icons.refresh,
+                  title: 'Try again now',
+                  subtitle: null,
+                  onTap: download,
+                ),
+                removeRow,
+              ]),
+          false,
+          false,
+        ),
+      BookDownloadKind.failed => (
+          'Retry ${s.failedFiles} failed',
+          const Icon(Icons.refresh, size: 18),
+          download,
+          false,
+          true,
+        ),
+      BookDownloadKind.paused => (
+          'Paused · $left ${left == 1 ? 'file' : 'files'} left',
+          const Icon(Icons.pause, size: 18),
+          () => choose([
+                (
+                  icon: Icons.download_outlined,
+                  title: 'Carry on downloading',
+                  subtitle: null,
+                  onTap: download,
+                ),
+                removeRow,
+              ]),
+          false,
+          false,
+        ),
+      BookDownloadKind.partial => (
+          'Download the rest ($left)',
+          const Icon(Icons.download_outlined, size: 18),
+          () => choose([
+                (
+                  icon: Icons.download_outlined,
+                  title: 'Download the rest',
+                  subtitle: '$left ${left == 1 ? 'file' : 'files'} not on this phone',
+                  onTap: download,
+                ),
+                removeRow,
+              ]),
+          false,
+          false,
+        ),
+      BookDownloadKind.none => (
+          'Download book',
+          const Icon(Icons.download_outlined, size: 18),
+          download,
+          false,
+          false,
+        ),
+    };
+
+    final color = accent
+        ? SagaColors.accent
+        : warn
+            ? Colors.orangeAccent
+            : SagaColors.fgMuted;
     return SizedBox(
       width: double.infinity,
       child: OutlinedButton.icon(
-        onPressed: isDownloading
-            ? null
-            : () => ref
-                .read(downloadNotifierProvider.notifier)
-                .downloadBook(book.ratingKey, tracks),
-        icon: isDownloading
-            ? AnimatedSagaMark(
-                size: 18,
-                state: SagaMarkState.downloading,
-                progress: markProgress,
-              )
-            : Icon(
-                waitingFor != null
-                    ? Icons.hourglass_empty
-                    : failedCount > 0
-                        ? Icons.refresh
-                        : Icons.download_outlined,
-                size: 18),
+        onPressed: onPressed,
+        icon: icon,
         label: Text(label),
         style: OutlinedButton.styleFrom(
-          foregroundColor:
-              showFailed ? Colors.orangeAccent : SagaColors.fgMuted,
+          foregroundColor: color,
           side: BorderSide(
-              color: showFailed ? Colors.orangeAccent : SagaColors.border),
+              color: accent
+                  ? SagaColors.accent.withValues(alpha: 0.5)
+                  : warn
+                      ? Colors.orangeAccent
+                      : SagaColors.border),
           padding: const EdgeInsets.symmetric(vertical: 10),
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
