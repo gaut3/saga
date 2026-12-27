@@ -135,6 +135,11 @@ class BookCard extends ConsumerWidget {
   final bool selectMode;
   final bool selected;
 
+  /// Said in the author's place, in the accent: the offline shelf's
+  /// "9 of 14 files" on a book that isn't all on the phone. Same one line,
+  /// so the cell keeps its measured height.
+  final String? caption;
+
   /// Defaults to opening the book's detail screen.
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
@@ -146,6 +151,7 @@ class BookCard extends ConsumerWidget {
     this.showAuthor = true,
     this.selectMode = false,
     this.selected = false,
+    this.caption,
     this.onTap,
     this.onLongPress,
   });
@@ -228,7 +234,14 @@ class BookCard extends ConsumerWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis),
                 ),
-                if (showAuthor && book.authorName != null) ...[
+                if (caption != null) ...[
+                  const SizedBox(height: kBookCardAuthorGap),
+                  Text(caption!,
+                      style: bookCardAuthorStyle.copyWith(
+                          color: SagaColors.accentText),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                ] else if (showAuthor && book.authorName != null) ...[
                   const SizedBox(height: kBookCardAuthorGap),
                   Text(book.authorName!,
                       style: bookCardAuthorStyle.copyWith(

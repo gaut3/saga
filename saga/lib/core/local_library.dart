@@ -1,4 +1,5 @@
 import 'book_progress.dart';
+import 'download_state.dart';
 import 'plex/models/plex_book.dart';
 import 'storage/book_download_store.dart';
 import 'storage/book_metadata_store.dart';
@@ -93,6 +94,34 @@ List<String> localDownloadedKeys() {
   final books = localBooks(BookDownloadStore.booksWithDownloads());
   books.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
   return [for (final b in books) b.ratingKey];
+}
+
+/// The offline shelf: books with files on the phone that match [query]
+/// (title, author or narrator), the complete ones first and then the
+/// part-downloaded ones with their state, each group by title. A partial
+/// book stays reachable offline, marked (decided 2026-12-27): chapters
+/// downloaded on purpose are why it's there.
+({List<PlexBook> complete, List<(PlexBook, BookDownloadState)> partial})
+    offlineShelf({String query = ''}) {
+  final q = query.trim().toLowerCase();
+  bool matches(PlexBook b) =>
+      q.isEmpty ||
+      b.title.toLowerCase().contains(q) ||
+      (b.authorName?.toLowerCase().contains(q) ?? false) ||
+      b.narrators.any((n) => n.toLowerCase().contains(q));
+  final complete = <PlexBook>[];
+  final partial = <(PlexBook, BookDownloadState)>[];
+  for (final key in localDownloadedKeys()) {
+    final book = localBook(key);
+    if (book == null || !matches(book)) continue;
+    final state = bookDownloadState(key);
+    if (state.isDone) {
+      complete.add(book);
+    } else {
+      partial.add((book, state));
+    }
+  }
+  return (complete: complete, partial: partial);
 }
 
 /// [localBook] over a list of keys, dropping the ones that can't be named.

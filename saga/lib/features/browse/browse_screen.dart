@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/book_progress.dart';
 import '../../core/diagnostics/app_log.dart';
+import '../../core/download_state.dart';
 import '../../core/local_library.dart';
 import '../../core/plex/models/plex_book.dart';
 import '../../core/plex/narrator_index.dart';
@@ -37,6 +38,152 @@ enum _SortOption {
   byNarratorDesc,
 }
 
+
+// ── Sorting, shared by the library and the offline shelf ──────────────────────
+
+String _sortLabel(_SortOption sort) => switch (sort) {
+      _SortOption.defaultOrder => 'Sort',
+      _SortOption.titleAsc => 'Title A→Z',
+      _SortOption.titleDesc => 'Title Z→A',
+      _SortOption.byAuthorAsc => 'Author A→Z',
+      _SortOption.byAuthorDesc => 'Author Z→A',
+      _SortOption.byDurationAsc => 'Duration ↑',
+      _SortOption.byDurationDesc => 'Duration ↓',
+      _SortOption.byNarratorAsc => 'Narrator A→Z',
+      _SortOption.byNarratorDesc => 'Narrator Z→A',
+    };
+
+/// The Sort sheet. Tapping the active option flips its direction; an
+/// inactive one selects it, ascending first. [defaultLabel] names what
+/// "no sort" means where it's shown.
+void _showBrowseSortSheet(
+  BuildContext context,
+  _SortOption current,
+  ValueChanged<_SortOption> onPick, {
+  String defaultLabel = 'Default (library order)',
+}) {
+  // Sheets on the tab navigator paint under the nav pill/mini player —
+  // pad by the calling context's bottom inset (standing convention).
+  final bottomPad = MediaQuery.paddingOf(context).bottom;
+  showSagaSheet(context, (ctx) {
+    Widget option({
+      required String label,
+      required _SortOption asc,
+      _SortOption? desc,
+      String ascLabel = 'A → Z',
+      String descLabel = 'Z → A',
+    }) {
+      final active = current == asc || (desc != null && current == desc);
+      final isAsc = current == asc;
+      return ListTile(
+        dense: true,
+        leading: Icon(
+          active ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+          color: active ? SagaColors.accent : SagaColors.fgMuted,
+          size: 20,
+        ),
+        title: Text(label,
+            style: TextStyle(
+                color: active ? SagaColors.accentText : SagaColors.fg,
+                fontSize: 14,
+                fontWeight: active ? FontWeight.w600 : FontWeight.normal)),
+        trailing: active && desc != null
+            ? Text(isAsc ? ascLabel : descLabel,
+                style: TextStyle(color: SagaColors.accentText, fontSize: 12))
+            : null,
+        onTap: () {
+          Navigator.pop(ctx);
+          onPick(active && desc != null ? (isAsc ? desc : asc) : asc);
+        },
+      );
+    }
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomPad + 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SagaSheetTitle('Sort',
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4)),
+          ...sagaDivided([
+            option(label: defaultLabel, asc: _SortOption.defaultOrder),
+            option(
+                label: 'Title',
+                asc: _SortOption.titleAsc,
+                desc: _SortOption.titleDesc),
+            option(
+                label: 'Author',
+                asc: _SortOption.byAuthorAsc,
+                desc: _SortOption.byAuthorDesc),
+            option(
+                label: 'Duration',
+                asc: _SortOption.byDurationAsc,
+                desc: _SortOption.byDurationDesc,
+                ascLabel: 'Shortest first',
+                descLabel: 'Longest first'),
+            option(
+                label: 'Narrator',
+                asc: _SortOption.byNarratorAsc,
+                desc: _SortOption.byNarratorDesc),
+          ]),
+        ],
+      ),
+    );
+  });
+}
+
+int? _durationKey(PlexBook book) =>
+    bookTotalDurationMs(book, BookmarkStore.load(book.ratingKey));
+
+/// [list] in [sort]'s order; [narratorKey] says where narrators come from
+/// (the library's index, or a book's own record offline).
+List<PlexBook> _sortBooks(List<PlexBook> list, _SortOption sort,
+        String? Function(PlexBook) narratorKey) =>
+    switch (sort) {
+      _SortOption.titleAsc =>
+        _sortedByKey(list, (b) => (b.sortTitle ?? b.title).toLowerCase()),
+      _SortOption.titleDesc => _sortedByKey(
+          list, (b) => (b.sortTitle ?? b.title).toLowerCase(),
+          descending: true),
+      _SortOption.byAuthorAsc =>
+        _sortedByKey(list, (b) => (b.authorName ?? '').toLowerCase()),
+      _SortOption.byAuthorDesc => _sortedByKey(
+          list, (b) => (b.authorName ?? '').toLowerCase(),
+          descending: true),
+      _SortOption.byDurationAsc => _sortedByKey(list, _durationKey),
+      _SortOption.byDurationDesc =>
+        _sortedByKey(list, _durationKey, descending: true),
+      _SortOption.byNarratorAsc => _sortedByKey(list, narratorKey),
+      _SortOption.byNarratorDesc =>
+        _sortedByKey(list, narratorKey, descending: true),
+      _SortOption.defaultOrder => list,
+    };
+
+/// Decorate-sort-undecorate: [keyOf] runs once per book, not once per
+/// comparison. The duration key is a Hive read and the narrator key a
+/// provider lookup, so comparator-time keys cost ~n·log n of them — on a
+/// 2000-book library roughly 44,000 deserialisations per sort, re-run on
+/// every keystroke and every download-progress tick.
+///
+/// Null keys sink to the bottom in *both* directions — an unknown isn't
+/// "before A" or "after Z", it's just unknown.
+List<PlexBook> _sortedByKey<K extends Comparable<dynamic>>(
+    List<PlexBook> books, K? Function(PlexBook) keyOf,
+    {bool descending = false}) {
+  final keys = <String, K?>{for (final b in books) b.ratingKey: keyOf(b)};
+  return [...books]..sort((a, b) {
+      final ak = keys[a.ratingKey];
+      final bk = keys[b.ratingKey];
+      if (ak == null || bk == null) {
+        return ak == null && bk == null ? 0 : (ak == null ? 1 : -1);
+      }
+      final cmp = ak.compareTo(bk);
+      return descending ? -cmp : cmp;
+    });
+}
+
+
 class BrowseScreen extends ConsumerWidget {
   const BrowseScreen({super.key});
 
@@ -56,35 +203,117 @@ class BrowseScreen extends ConsumerWidget {
         // started vanished from this grid entirely (2026-08-14 flight test).
         // In-progress streaming books still stay out — covers that can't
         // play would make an offline grid lie about being usable.
-        offlineSlivers: (context) {
-          final books = localBooks(localDownloadedKeys());
-          if (books.isEmpty) {
-            return const [
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(16, 24, 16, 16),
-                  child: _OfflineEmptyHint(),
-                ),
-              ),
-            ];
-          }
-          return [
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                  16, 8, 16, MediaQuery.paddingOf(context).bottom + 16),
-              sliver: SliverGrid(
-                gridDelegate: bookGridDelegate(
-                    textScaler: MediaQuery.textScalerOf(context)),
-                delegate: SliverChildBuilderDelegate(
-                  (context, i) => BookCard(book: books[i]),
-                  childCount: books.length,
-                ),
-              ),
-            ),
-          ];
-        },
+        // Offline Browse is what is *playable*: every book with files on
+        // the phone, read straight from the local stores (not Home's list,
+        // which leaves out what Continue Listening shows: a download you'd
+        // started vanished from this grid, 2026-08-14 flight test).
+        // Streaming-only books stay out: covers that can't play would make
+        // the grid lie about being usable. Searchable and sortable like the
+        // library; part-downloaded books follow, marked.
+        offlineSlivers: (context) => const [_OfflineShelf()],
       ),
     );
+  }
+}
+
+class _OfflineShelf extends ConsumerStatefulWidget {
+  const _OfflineShelf();
+
+  @override
+  ConsumerState<_OfflineShelf> createState() => _OfflineShelfState();
+}
+
+class _OfflineShelfState extends ConsumerState<_OfflineShelf> {
+  final _search = TextEditingController();
+  String _query = '';
+  _SortOption _sort = _SortOption.defaultOrder;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  static String? _narrator(PlexBook b) =>
+      b.narrators.isEmpty ? null : b.narrators.first.toLowerCase();
+
+  @override
+  Widget build(BuildContext context) {
+    // A download finishing or removed changes the shelf.
+    ref.watch(downloadNotifierProvider);
+    final shelf = offlineShelf(query: _query);
+    final complete = _sortBooks(shelf.complete, _sort, _narrator);
+    final partialBooks = _sortBooks(
+        [for (final p in shelf.partial) p.$1], _sort, _narrator);
+    final stateOf = {for (final p in shelf.partial) p.$1.ratingKey: p.$2};
+    final cards = [
+      for (final b in complete) BookCard(book: b),
+      for (final b in partialBooks)
+        BookCard(
+          book: b,
+          caption: switch (stateOf[b.ratingKey]!) {
+            BookDownloadState(:final doneFiles, :final totalFiles?) =>
+              '$doneFiles of $totalFiles files',
+            _ => 'Partly downloaded',
+          },
+        ),
+    ];
+    final anything = _query.isNotEmpty || cards.isNotEmpty;
+
+    return SliverMainAxisGroup(slivers: [
+      if (anything)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: SagaSearchField(
+                    controller: _search,
+                    hintText: 'Search downloaded books…',
+                    showClear: _query.isNotEmpty,
+                    onClear: () {
+                      _search.clear();
+                      setState(() => _query = '');
+                    },
+                    onChanged: (v) => setState(() => _query = v),
+                  ),
+                ),
+                _SortChip(
+                  label: _sortLabel(_sort),
+                  selected: _sort != _SortOption.defaultOrder,
+                  onTap: () => _showBrowseSortSheet(
+                      context, _sort, (s) => setState(() => _sort = s),
+                      defaultLabel: 'Default (by title)'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      if (cards.isEmpty)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
+            child: _query.isEmpty
+                ? const _OfflineEmptyHint()
+                : Text('No downloaded book matches "$_query".',
+                    style: TextStyle(color: SagaColors.fgSubtle, fontSize: 13)),
+          ),
+        )
+      else
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+              16, 8, 16, MediaQuery.paddingOf(context).bottom + 16),
+          sliver: SliverGrid(
+            gridDelegate: bookGridDelegate(
+                textScaler: MediaQuery.textScalerOf(context)),
+            delegate: SliverChildBuilderDelegate(
+              (context, i) => cards[i],
+              childCount: cards.length,
+            ),
+          ),
+        ),
+    ]);
   }
 }
 
@@ -121,104 +350,13 @@ class _BrowseContentState extends ConsumerState<_BrowseContent> {
   bool _selectMode = false;
   final Set<String> _selectedKeys = {};
 
-  String _sortChipLabel() => switch (_sort) {
-        _SortOption.defaultOrder => 'Sort',
-        _SortOption.titleAsc => 'Title A→Z',
-        _SortOption.titleDesc => 'Title Z→A',
-        _SortOption.byAuthorAsc => 'Author A→Z',
-        _SortOption.byAuthorDesc => 'Author Z→A',
-        _SortOption.byDurationAsc => 'Duration ↑',
-        _SortOption.byDurationDesc => 'Duration ↓',
-        _SortOption.byNarratorAsc => 'Narrator A→Z',
-        _SortOption.byNarratorDesc => 'Narrator Z→A',
-      };
+  String _sortChipLabel() => _sortLabel(_sort);
 
-  void _showSortSheet() {
-    // Sheets on the tab navigator paint under the nav pill/mini player —
-    // pad by the calling context's bottom inset (standing convention).
-    final bottomPad = MediaQuery.of(context).padding.bottom;
-    showSagaSheet(context, (ctx) {
-      Widget option({
-        required String label,
-        required _SortOption asc,
-        _SortOption? desc,
-        String ascLabel = 'A → Z',
-        String descLabel = 'Z → A',
-      }) {
-        final active = _sort == asc || (desc != null && _sort == desc);
-        final isAsc = _sort == asc;
-        return ListTile(
-          dense: true,
-          leading: Icon(
-            active
-                ? Icons.radio_button_checked
-                : Icons.radio_button_unchecked,
-            color: active ? SagaColors.accent : SagaColors.fgMuted,
-            size: 20,
-          ),
-          title: Text(label,
-              style: TextStyle(
-                  color: active ? SagaColors.accentText : SagaColors.fg,
-                  fontSize: 14,
-                  fontWeight:
-                      active ? FontWeight.w600 : FontWeight.normal)),
-          trailing: active && desc != null
-              ? Text(isAsc ? ascLabel : descLabel,
-                  style:
-                      TextStyle(color: SagaColors.accentText, fontSize: 12))
-              : null,
-          onTap: () {
-            // Tapping the active option flips its direction; an inactive one
-            // selects it (ascending first).
-            setState(() {
-              _sort = active && desc != null ? (isAsc ? desc : asc) : asc;
-            });
-            // Choosing narrator is the "first use" that earns the index.
-            if (_sort == _SortOption.byNarratorAsc ||
-                _sort == _SortOption.byNarratorDesc) {
-              _ensureNarratorIndex();
-            }
-            Navigator.pop(ctx);
-          },
-        );
-      }
-
-      return Padding(
-        padding: EdgeInsets.only(bottom: bottomPad + 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SagaSheetTitle('Sort',
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4)),
-            ...sagaDivided([
-            option(
-                label: 'Default (library order)',
-                asc: _SortOption.defaultOrder),
-            option(
-                label: 'Title',
-                asc: _SortOption.titleAsc,
-                desc: _SortOption.titleDesc),
-            option(
-                label: 'Author',
-                asc: _SortOption.byAuthorAsc,
-                desc: _SortOption.byAuthorDesc),
-            option(
-                label: 'Duration',
-                asc: _SortOption.byDurationAsc,
-                desc: _SortOption.byDurationDesc,
-                ascLabel: 'Shortest first',
-                descLabel: 'Longest first'),
-            option(
-                label: 'Narrator',
-                asc: _SortOption.byNarratorAsc,
-                desc: _SortOption.byNarratorDesc),
-            ]),
-          ],
-        ),
-      );
-    });
-  }
+  void _showSortSheet() => _showBrowseSortSheet(context, _sort, (picked) {
+        setState(() => _sort = picked);
+        // Choosing narrator is the "first use" that earns the index.
+        if (_narratorSortActive) _ensureNarratorIndex();
+      });
 
   @override
   void didUpdateWidget(_BrowseContent old) {
@@ -469,63 +607,14 @@ class _BrowseContentState extends ConsumerState<_BrowseContent> {
       list = list.where((b) => downloaded.contains(b.ratingKey)).toList();
     }
 
-    switch (_sort) {
-      case _SortOption.titleAsc:
-        list = _sortedByKey(
-            list, (b) => (b.sortTitle ?? b.title).toLowerCase());
-      case _SortOption.titleDesc:
-        list = _sortedByKey(
-            list, (b) => (b.sortTitle ?? b.title).toLowerCase(),
-            descending: true);
-      case _SortOption.byAuthorAsc:
-        list = _sortedByKey(list, (b) => (b.authorName ?? '').toLowerCase());
-      case _SortOption.byAuthorDesc:
-        list = _sortedByKey(list, (b) => (b.authorName ?? '').toLowerCase(),
-            descending: true);
-      case _SortOption.byDurationAsc:
-        list = _sortedByKey(list, _durationMs);
-      case _SortOption.byDurationDesc:
-        list = _sortedByKey(list, _durationMs, descending: true);
-      case _SortOption.byNarratorAsc:
-        list = _sortedByKey(list, _narratorKeyOrNull);
-      case _SortOption.byNarratorDesc:
-        list = _sortedByKey(list, _narratorKeyOrNull, descending: true);
-      case _SortOption.defaultOrder:
-        break;
-    }
+    list = _sortBooks(list, _sort, _narratorKeyOrNull);
     return list;
-  }
-
-  /// Decorate-sort-undecorate: [keyOf] runs once per book, not once per
-  /// comparison. The duration key is a Hive read and the narrator key a
-  /// provider lookup, so comparator-time keys cost ~n·log n of them — on a
-  /// 2000-book library roughly 44,000 deserialisations per sort, re-run on
-  /// every keystroke and every download-progress tick.
-  ///
-  /// Null keys sink to the bottom in *both* directions — an unknown isn't
-  /// "before A" or "after Z", it's just unknown.
-  List<PlexBook> _sortedByKey<K extends Comparable<dynamic>>(
-      List<PlexBook> books, K? Function(PlexBook) keyOf,
-      {bool descending = false}) {
-    final keys = <String, K?>{for (final b in books) b.ratingKey: keyOf(b)};
-    return [...books]..sort((a, b) {
-        final ak = keys[a.ratingKey];
-        final bk = keys[b.ratingKey];
-        if (ak == null || bk == null) {
-          return ak == null && bk == null ? 0 : (ak == null ? 1 : -1);
-        }
-        final cmp = ak.compareTo(bk);
-        return descending ? -cmp : cmp;
-      });
   }
 
   String? _narratorKeyOrNull(PlexBook book) {
     final key = _narratorKey(book);
     return key.isEmpty ? null : key;
   }
-
-  static int? _durationMs(PlexBook book) =>
-      bookTotalDurationMs(book, BookmarkStore.load(book.ratingKey));
 
   @override
   Widget build(BuildContext context) {
