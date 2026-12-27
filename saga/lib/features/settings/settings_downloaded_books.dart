@@ -73,34 +73,48 @@ class _DownloadedBooksPageState extends ConsumerState<_DownloadedBooksPage> {
           ),
         if (inProgress.isNotEmpty) ...[
           const _SectionHeader('In progress'),
-          ...sagaDivided(inProgress.map((r) => _DownloadRowTile(row: r))),
+          ..._divided(inProgress.map((r) => _DownloadRowTile(row: r))),
         ],
         if (onPhone.isNotEmpty) ...[
           const SizedBox(height: 12),
           const _SectionHeader('On this phone'),
-          ...sagaDivided(onPhone.map(
+          ..._divided(onPhone.map(
               (r) => _DownloadRowTile(row: r, diskBytes: _disk[r.bookKey]))),
         ],
-        if (finished.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-            child: OutlinedButton.icon(
-              icon: const Icon(Icons.auto_delete_outlined, size: 18),
-              label: Text('Remove finished books (${finished.length})'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: SagaColors.fgMuted,
-                side: BorderSide(color: SagaColors.border),
-              ),
-              onPressed: () => _removeFinished(finished),
-            ),
+        if (finished.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          // A row like Settings' own (Sign out), not a free-standing button.
+          _SettingsTile(
+            icon: Icons.auto_delete_outlined,
+            title: 'Remove finished books',
+            subtitle: [
+              '${finished.length} ${finished.length == 1 ? 'book' : 'books'}',
+              if (_finishedBytes(finished) case final b? when b > 0)
+                fmtBytes(b),
+            ].join(' · '),
+            onTap: () => _removeFinished(finished),
           ),
+        ],
       ],
     );
   }
 
+  int? _finishedBytes(List<DownloadRow> finished) =>
+      finished.fold<int>(0, (a, r) => a + (_disk[r.bookKey] ?? 0));
+
+  /// Rows with the line between them on the rows' own surface: inset, it
+  /// showed the page's darker ground at both ends.
+  static List<Widget> _divided(Iterable<Widget> rows) => [
+        for (final (i, row) in rows.indexed) ...[
+          if (i > 0)
+            ColoredBox(
+                color: SagaColors.surface, child: const SagaSheetDivider()),
+          row,
+        ],
+      ];
+
   Future<void> _removeFinished(List<DownloadRow> finished) async {
-    final bytes =
-        finished.fold<int>(0, (a, r) => a + (_disk[r.bookKey] ?? 0));
+    final bytes = _finishedBytes(finished) ?? 0;
     final confirmed = await confirmDialog(
       context,
       title: 'Remove finished books?',
