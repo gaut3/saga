@@ -619,16 +619,9 @@ class _DownloadBookButton extends ConsumerWidget {
 
     final downloadState = ref.watch(downloadNotifierProvider);
     final notifier = ref.read(downloadNotifierProvider.notifier);
-    // The one answer every screen gives (download_state.dart), with one
-    // guard: "downloading" also needs a file running now. A record left
-    // "downloading" by a killed process is picked up at start, and until
-    // then it reads as paused, not as a spinner nothing moves.
-    final s = bookDownloadState(book.ratingKey);
-    final running =
-        tracks.any((t) => downloadState.progress.containsKey(t.ratingKey));
-    final kind = s.kind == BookDownloadKind.downloading && !running
-        ? BookDownloadKind.paused
-        : s.kind;
+    // The one answer every screen gives (liveBookDownloadState).
+    final s = liveBookDownloadState(book.ratingKey, downloadState);
+    final kind = s.kind;
     final fraction = downloadFraction([book.ratingKey], downloadState) ?? 0.0;
     final left = (s.totalFiles ?? tracks.length) - s.doneFiles;
 

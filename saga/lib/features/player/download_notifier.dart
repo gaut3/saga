@@ -180,6 +180,25 @@ double? downloadFraction(Iterable<String> books, DownloadState s) {
   return total > 0 ? (have / total).clamp(0.0, 1.0) : null;
 }
 
+/// [bookDownloadState] as it stands now: "downloading" also needs one of
+/// the book's files queued or running in [s]. A record a killed process left
+/// "downloading" is picked up at start; until then it reads as paused, not as
+/// a spinner nothing moves. The screens' one answer.
+BookDownloadState liveBookDownloadState(String bookRatingKey, DownloadState s) {
+  final recorded = bookDownloadState(bookRatingKey);
+  if (recorded.kind != BookDownloadKind.downloading) return recorded;
+  final files = BookDownloadStore.record(bookRatingKey)?.files.keys ?? const [];
+  if (files.any(s.progress.containsKey)) return recorded;
+  return BookDownloadState(
+    kind: BookDownloadKind.paused,
+    doneFiles: recorded.doneFiles,
+    totalFiles: recorded.totalFiles,
+    failedFiles: recorded.failedFiles,
+    doneBytes: recorded.doneBytes,
+    totalBytes: recorded.totalBytes,
+  );
+}
+
 /// True when every track of the book is downloaded ([bookDownloadState]).
 /// Callers must watch [downloadNotifierProvider] for reactivity.
 bool isBookFullyDownloaded(String bookRatingKey) =>

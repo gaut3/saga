@@ -19,3 +19,19 @@ Future<int?> freeStorageBytes() async {
     return null;
   }
 }
+
+/// Free and total bytes where downloads go, for the Downloads screen's
+/// storage bar; null when the phone can't say. Never throws.
+Future<({int free, int total})?> storageSpace() async {
+  try {
+    final m = await _channel.invokeMapMethod<String, int>('space');
+    final free = m?['free'], total = m?['total'];
+    if (free == null || total == null || free < 0 || total <= 0) return null;
+    return (free: free, total: total);
+  } on MissingPluginException {
+    return null;
+  } catch (e) {
+    AppLog.log('download', 'storage size unknown: $e');
+    return null;
+  }
+}

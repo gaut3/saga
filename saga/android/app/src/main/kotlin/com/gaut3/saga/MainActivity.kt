@@ -136,9 +136,13 @@ class MainActivity : AudioServiceActivity() {
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger, "com.gaut3.saga/storage"
         ).setMethodCallHandler { call, result ->
-            if (call.method == "freeBytes") {
+            if (call.method == "freeBytes" || call.method == "space") {
                 try {
-                    result.success(android.os.StatFs(filesDir.absolutePath).availableBytes)
+                    val fs = android.os.StatFs(filesDir.absolutePath)
+                    result.success(
+                        if (call.method == "freeBytes") fs.availableBytes
+                        else mapOf("free" to fs.availableBytes, "total" to fs.totalBytes)
+                    )
                 } catch (e: Exception) {
                     result.error("statfs", e.javaClass.simpleName, null)
                 }
