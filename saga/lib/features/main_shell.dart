@@ -153,10 +153,9 @@ class _MainShellState extends ConsumerState<MainShell>
       // leaves it with no title or artwork. Reopening the app is a free moment
       // to heal it, so the lock screen is right without waiting for a play.
       ref.read(playerServiceProvider).republishNowPlaying();
-      // Downloads that lost the network while the app was away (Android
-      // cuts it 20 s after the screen locks, until the download service
-      // exists) carry on.
-      ref.read(downloadNotifierProvider.notifier).resumeWaiting();
+      // Downloads that waited while the app was away (no network, or
+      // Android's daily limit for the download service) carry on.
+      ref.read(downloadNotifierProvider.notifier).resumeWaiting(appOpened: true);
       _checkForUpdate();
     }
   }

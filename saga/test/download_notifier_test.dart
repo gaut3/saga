@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:saga/core/download_foreground.dart';
 import 'package:saga/core/download_state.dart';
 import 'package:saga/core/plex/models/plex_track.dart';
 import 'package:saga/core/storage/book_download_store.dart';
@@ -92,6 +93,33 @@ class FakeServer implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// The download service, as the notifier sees it.
+class FakeForeground implements DownloadForeground {
+  final shows = <({String title, String text, double? fraction})>[];
+  var hides = 0;
+  bool get shown => _shown;
+  bool _shown = false;
+  void Function()? stop, timeout;
+
+  @override
+  Future<void> show(
+      {required String title, required String text, double? fraction}) async {
+    _shown = true;
+    shows.add((title: title, text: text, fraction: fraction));
+  }
+
+  @override
+  Future<void> hide() async {
+    _shown = false;
+    hides++;
+  }
+
+  @override
+  set onStop(void Function() f) => stop = f;
+  @override
+  set onTimeout(void Function() f) => timeout = f;
+}
+
 Uint8List bytesOf(int n, int seed) =>
     Uint8List.fromList([for (var i = 0; i < n; i++) (i * 7 + seed) % 251]);
 
@@ -99,6 +127,7 @@ void main() {
   late Directory dir;
   late String docs;
   late FakeServer server;
+  late FakeForeground fg;
   int? free;
   var onWifi = true;
 
@@ -117,6 +146,7 @@ void main() {
         onWifi: () async => onWifi,
         afterFileDone: (_, _, _) async {},
         dio: Dio()..httpClientAdapter = server,
+        foreground: fg,
         retryDelay: (_) => Duration.zero,
         stallTimeout: const Duration(seconds: 5),
       ));
@@ -145,6 +175,7 @@ void main() {
     });
     free = null;
     onWifi = true;
+    fg = FakeForeground();
     await openStores();
     book = [track('11'), track('12'), track('13')];
   });
@@ -398,6 +429,77 @@ void main() {
     s = const DownloadState(completed: {'11'});
     expect(downloadFraction(['20'], s), 0.5, reason: 'a size unknown: files');
     expect(downloadFraction(['nothing'], s), isNull);
+  });
+
+  test('the service is up exactly while the book downloads', () async {
+    final n = await started();
+    expect(fg.shows, isEmpty, reason: 'nothing to download at start');
+    await n.downloadBook('10', book);
+    expect(fg.shown, isTrue);
+    expect(fg.shows.first.title, 'Downloading The Book');
+    await n.idle;
+
+    expect(fg.shown, isFalse);
+    expect(fg.hides, 1);
+    // Updated at most once a second: a quick book shows once or twice.
+    expect(fg.shows.length, lessThanOrEqualTo(2));
+    expect(fg.shows.first.text, matches(RegExp(r'^\d of 3 files$')));
+  });
+
+  test('Stop pauses the run; a restart leaves it, Download carries on',
+      () async {
+    server.hangAfter = 1000;
+    final n = await started();
+    await n.downloadBook('10', book);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    fg.stop!();
+    await n.idle;
+    expect(fg.shown, isFalse);
+    expect(n.state.progress, isEmpty);
+    expect(n.state.completed, isEmpty);
+    expect(BookDownloadStore.record('10')!.intent, BookDownloadIntent.paused);
+    expect(bookDownloadState('10').kind, BookDownloadKind.paused);
+
+    server.hangAfter = null;
+    final asked = server.requests.length;
+    await coldRestartHive();
+    await openStores();
+    final again = await started();
+    await again.idle;
+    expect(server.requests.length, asked, reason: 'paused stays paused');
+
+    await again.downloadBook('10', book);
+    await again.idle;
+    for (final k in ['11', '12', '13']) {
+      expectFileIs(k);
+    }
+  });
+
+  test('Android\'s timeout: files wait until Saga is opened', () async {
+    server.hangAfter = 1000;
+    final n = await started();
+    await n.downloadBook('10', book);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final shownBefore = fg.shows.length;
+
+    fg.timeout!();
+    await n.idle;
+    expect(n.state.waiting.values.toSet(), {FileDownloadStatus.waitingApp});
+    expect(fg.shows.length, shownBefore,
+        reason: 'no restart Android would refuse');
+
+    server.hangAfter = null;
+    final asked = server.requests.length;
+    n.resumeWaiting(); // a network change in the background
+    await n.idle;
+    expect(server.requests.length, asked);
+
+    n.resumeWaiting(appOpened: true);
+    await n.idle;
+    for (final k in ['11', '12', '13']) {
+      expectFileIs(k);
+    }
   });
 
   test('a 404 fails at once, without retries', () async {

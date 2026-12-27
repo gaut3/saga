@@ -105,6 +105,31 @@ class MainActivity : AudioServiceActivity() {
             }
         }
 
+        // The download service (DownloadService.kt): Dart shows and hides it
+        // with the queue; its Stop and Android's timeout come back here.
+        val downloads = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger, "com.gaut3.saga/downloads"
+        )
+        downloads.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "show" -> result.success(
+                    DownloadService.show(
+                        applicationContext,
+                        call.argument<String>("title") ?: "Downloading",
+                        call.argument<String>("text") ?: "",
+                        call.argument<Int>("permille"),
+                    )
+                )
+                "hide" -> {
+                    DownloadService.hide(applicationContext)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        DownloadService.onStopTapped = { downloads.invokeMethod("stop", null) }
+        DownloadService.onTimedOut = { downloads.invokeMethod("timeout", null) }
+
         // Free space where downloads go (the app's own storage, on /data),
         // for the download free-space floor. The same figure as Settings ›
         // Storage's free.

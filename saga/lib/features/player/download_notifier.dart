@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/book_refresh.dart';
 import '../../core/diagnostics/app_log.dart';
+import '../../core/download_foreground.dart';
 import '../../core/download_rules.dart';
 import '../../core/download_state.dart';
 import '../../core/plex/models/plex_track.dart';
@@ -45,6 +46,9 @@ class DownloadDeps {
       afterFileDone;
   final Dio dio;
 
+  /// The download service and its notification.
+  final DownloadForeground foreground;
+
   /// Pause before try [attempt] + 1 after a transient failure.
   final Duration Function(int attempt) retryDelay;
 
@@ -58,6 +62,7 @@ class DownloadDeps {
     required this.onWifi,
     required this.afterFileDone,
     required this.dio,
+    required this.foreground,
     this.retryDelay = _defaultRetryDelay,
     this.stallTimeout = const Duration(seconds: 60),
   });
@@ -108,6 +113,7 @@ class DownloadDeps {
           connectTimeout: const Duration(seconds: 30),
           receiveTimeout: const Duration(seconds: 60),
         )),
+        foreground: PlatformDownloadForeground(),
       );
 }
 
@@ -214,9 +220,124 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
 
   late final Future<void> ready;
 
+  bool _fgShown = false;
+
+  /// Each run book's title, from the track it came with: the notification
+  /// shows before the book's file list is saved.
+  final Map<String, String> _titles = {};
+
+  /// After Android's timeout: no new start until a tap or the app opening,
+  /// which Android would refuse anyway.
+  bool _fgSuspended = false;
+  DateTime _fgShownAt = DateTime(0);
+  Timer? _fgTimer;
+
   DownloadNotifier(this._deps) : super(const DownloadState()) {
+    _deps.foreground
+      ..onStop = stopRun
+      ..onTimeout = _onServiceTimeout;
+    addListener(_syncForeground, fireImmediately: false);
     _loadExisting();
     ready = _start();
+  }
+
+  bool get _busy => _queue.isNotEmpty || _running.isNotEmpty;
+
+  /// The download service is up exactly while files are queued or running:
+  /// started at once, updated at most once a second, stopped when the queue
+  /// is done (or all of it waits).
+  void _syncForeground(DownloadState s) {
+    if (!_busy && s.progress.isEmpty) {
+      _fgTimer?.cancel();
+      _fgTimer = null;
+      if (_fgShown) {
+        _fgShown = false;
+        unawaited(_deps.foreground.hide());
+      }
+      return;
+    }
+    if (_fgSuspended) return;
+    if (!_fgShown) {
+      _fgShown = true;
+      // The next turn, not now: the file that started this saves its book's
+      // file list a moment later (memory first, at once), and the first
+      // words should count it.
+      _fgTimer = Timer(Duration.zero, () {
+        _fgTimer = null;
+        if (_fgShown) _pushForeground();
+      });
+      return;
+    }
+    if (_fgTimer != null) return;
+    final wait = const Duration(seconds: 1) -
+        DateTime.now().difference(_fgShownAt);
+    if (wait <= Duration.zero) {
+      _pushForeground();
+    } else {
+      _fgTimer = Timer(wait, () {
+        _fgTimer = null;
+        if (_fgShown) _pushForeground();
+      });
+    }
+  }
+
+  void _pushForeground() {
+    _fgShownAt = DateTime.now();
+    final books = state.batch;
+    final files = [
+      for (final b in books) ...?TrackCacheStore.load(b),
+    ];
+    final done = files.where((t) => state.completed.contains(t.ratingKey)).length;
+    final title = books.length == 1
+        ? 'Downloading ${_titles[books.first] ?? files.firstOrNull?.bookTitle ?? 'a book'}'
+        : 'Downloading ${books.length} books';
+    unawaited(_deps.foreground.show(
+      title: title,
+      text: files.isEmpty ? '' : '$done of ${files.length} files',
+      fraction: downloadFraction(books, state),
+    ));
+  }
+
+  /// The notification's Stop: the run's books pause. Their files stay as
+  /// they are (half-done ones kept to resume from); Download on the book
+  /// carries on, and a restart doesn't.
+  Future<void> stopRun() async {
+    final books = {
+      ...state.batch,
+      ..._queue.map((j) => j.book),
+    };
+    AppLog.log('download', 'stopped from the notification: ${books.length} books');
+    for (final b in books) {
+      await BookDownloadStore.setIntent(b, BookDownloadIntent.paused);
+    }
+    _queue.removeWhere((j) => books.contains(j.book));
+    for (final t in _tokens.values) {
+      t.cancel();
+    }
+    state = state.copyWith(
+      progress: {
+        for (final e in state.progress.entries)
+          if (_running.containsKey(e.key)) e.key: e.value,
+      },
+    );
+    _pump();
+  }
+
+  /// Android ended the download service: data sync's 6 h a day (Android
+  /// 15+). Everything under way waits until Saga is opened, which resets it.
+  void _onServiceTimeout() {
+    AppLog.log('download', 'Android stopped the download service (daily limit)');
+    _fgShown = false;
+    _fgSuspended = true;
+    for (final key in _tokens.keys.toList()) {
+      _holdOnCancel[key] = FileDownloadStatus.waitingApp;
+      _tokens[key]?.cancel();
+    }
+    final queued = [..._queue];
+    _queue.clear();
+    for (final j in queued) {
+      unawaited(_setFile(j.book, j.track.ratingKey, FileDownloadStatus.waitingApp));
+    }
   }
 
   Future<void> _start() async {
@@ -224,7 +345,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
       await reconcile();
       // Whatever was queued, downloading or waiting when the app last
       // stopped carries on, under the same rules as a tap on Download.
-      _resumeSaved(waitingOnly: false);
+      _resumeSaved(waitingOnly: false, includeApp: true);
     } catch (e) {
       AppLog.log('download', 'resume at start failed: $e');
     }
@@ -369,13 +490,18 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     final intent = BookDownloadStore.record(bookRatingKey)?.intent;
     // Being removed: a tap now would race the removal for the files.
     if (intent == BookDownloadIntent.cancelled) return;
+    _fgSuspended = false; // a tap: the app is open
 
     // 0.0 marks it as queued so the UI shows a pending spinner immediately —
     // and makes a concurrent caller hit the guard above.
+    // Joins the run in the same update: the notification's first words
+    // come from it.
+    if (track.bookTitle case final t?) _titles[bookRatingKey] = t;
     state = state.copyWith(
       progress: {...state.progress, key: 0.0},
       failed: {...state.failed}..remove(key),
       waiting: {...state.waiting}..remove(key),
+      batch: {...state.batch, bookRatingKey},
     );
 
     if (!await _saveTrackCache(bookRatingKey, bookTracks)) {
@@ -389,7 +515,6 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     await BookDownloadStore.setFile(
         bookRatingKey, key, FileDownloadStatus.queued);
     _queue.add((track: track, book: bookRatingKey));
-    _joinBatch(bookRatingKey);
     _pump();
   }
 
@@ -413,7 +538,14 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
   /// Files that were waiting try again: the network changed, the app came
   /// back, or space was freed. Each is checked again as it starts, so one
   /// still blocked goes straight back to waiting.
-  void resumeWaiting() => _resumeSaved(waitingOnly: true);
+  ///
+  /// Files Android paused at the service's daily limit resume only when
+  /// Saga is opened ([appOpened]): from the background Android wouldn't let
+  /// the service start, and the limit resets on opening.
+  void resumeWaiting({bool appOpened = false}) {
+    if (appOpened) _fgSuspended = false;
+    _resumeSaved(waitingOnly: true, includeApp: appOpened);
+  }
 
   /// The phone's network changed. Under Wi-Fi only, files running over a
   /// connection that's no longer Wi-Fi stop and wait for it, rather than
@@ -429,7 +561,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     resumeWaiting();
   }
 
-  void _resumeSaved({required bool waitingOnly}) {
+  void _resumeSaved({required bool waitingOnly, required bool includeApp}) {
     var resumed = 0;
     for (final book in BookDownloadStore.booksWithRecords()) {
       final r = BookDownloadStore.record(book);
@@ -444,17 +576,19 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
           continue;
         }
         if (waitingOnly && !s.isWaiting) continue;
+        if (s == FileDownloadStatus.waitingApp && !includeApp) continue;
         if (state.completed.contains(t.ratingKey) ||
             _isQueuedOrRunning(t.ratingKey)) {
           continue;
         }
+        if (t.bookTitle case final title?) _titles[book] = title;
         state = state.copyWith(
           progress: {...state.progress, t.ratingKey: 0.0},
           waiting: {...state.waiting}..remove(t.ratingKey),
+          batch: {...state.batch, book},
         );
         BookDownloadStore.setFile(book, t.ratingKey, FileDownloadStatus.queued);
         _queue.add((track: t, book: book));
-        _joinBatch(book);
         resumed++;
       }
     }
@@ -474,17 +608,13 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
       });
     }
     if (_queue.isEmpty && _running.isEmpty) {
+      _titles.clear();
       if (state.batch.isNotEmpty) state = state.copyWith(batch: const {});
+      _syncForeground(state);
       for (final c in _idleWaiters) {
         c.complete();
       }
       _idleWaiters.clear();
-    }
-  }
-
-  void _joinBatch(String book) {
-    if (!state.batch.contains(book)) {
-      state = state.copyWith(batch: {...state.batch, book});
     }
   }
 
@@ -907,6 +1037,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
 
   @override
   void dispose() {
+    _fgTimer?.cancel();
     for (final t in _tokens.values) {
       t.cancel();
     }

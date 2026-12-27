@@ -178,8 +178,9 @@ Saga is local-first with no analytics, no crash reporting SDK, and nothing trans
 |------------|-----|
 | `INTERNET` | Streaming from your Plex server |
 | `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Background playback with the media notification |
-| `WAKE_LOCK` | Keep playback alive with the screen off |
-| `POST_NOTIFICATIONS` | The media playback notification (Android 13+) |
+| `FOREGROUND_SERVICE_DATA_SYNC` | Downloads that keep going with the screen locked; the service runs only while files download, with a progress notification |
+| `WAKE_LOCK` | Keep playback and downloads alive with the screen off |
+| `POST_NOTIFICATIONS` | The media playback and download notifications (Android 13+) |
 | `ACCESS_NETWORK_STATE` | Wi-Fi-only downloads setting (merged in by `connectivity_plus`; read-only network-type query) |
 
 The built manifest also carries `com.gaut3.saga.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, which AndroidX defines and grants to Saga alone so its own runtime broadcast receivers aren't reachable by other apps. It grants no access to anything on the device.
