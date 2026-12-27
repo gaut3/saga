@@ -58,7 +58,7 @@ class HistoryTotalTab extends ConsumerWidget {
 
     final bottomPad = MediaQuery.of(context).padding.bottom;
     return ListView(
-      padding: EdgeInsets.fromLTRB(20, 12, 20, bottomPad + 16),
+      padding: EdgeInsets.fromLTRB(16, 12, 16, bottomPad + 16),
       children: [
         // Lifetime stats
         Text('LIFETIME',

@@ -87,7 +87,7 @@ class HistoryDayTab extends ConsumerWidget {
 
     final bottomPad = MediaQuery.of(context).padding.bottom;
     return ListView(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, bottomPad + 16),
+      padding: EdgeInsets.fromLTRB(16, 0, 16, bottomPad + 16),
       children: [
         _StreakBanner(
           current: streak.current,
@@ -447,7 +447,7 @@ class _DayRow extends StatelessWidget {
           ),
           if (!empty && sortedEntries.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(left: 55),
+              padding: const EdgeInsets.only(top: 6),
               child: Column(
                 children: [
                   for (var i = 0; i < sortedEntries.length; i++) ...[

@@ -171,7 +171,7 @@ class _MonthTabState extends ConsumerState<HistoryMonthTab> {
 
     final bottomPad = MediaQuery.of(context).padding.bottom;
     return ListView(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, bottomPad + 16),
+      padding: EdgeInsets.fromLTRB(16, 0, 16, bottomPad + 16),
       children: [
         // Month stepper
         Row(
@@ -531,7 +531,7 @@ class _MonthTabState extends ConsumerState<HistoryMonthTab> {
     final bottom = MediaQuery.of(context).padding.bottom;
     showSagaSheet(context, (ctx) {
       return Padding(
-        padding: EdgeInsets.fromLTRB(20, 4, 20, bottom + 20),
+        padding: EdgeInsets.fromLTRB(16, 4, 16, bottom + 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
