@@ -502,6 +502,38 @@ void main() {
     }
   });
 
+  test('a server sending less than Part.size still resumes (Plex, 2026-12-27)',
+      () async {
+    // Plex listed every file 245,760 bytes larger than it served them, so a
+    // resume checked against Part.size always started over.
+    book = [
+      for (final k in ['11', '12', '13'])
+        track(k, size: server.files[k]!.length + 245760),
+    ];
+    server.hangAfter = 1000;
+    final n = await started();
+    await n.downloadBook('10', book);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await n.stopRun();
+    await n.idle;
+
+    await coldRestartHive();
+    await openStores();
+    server.hangAfter = null;
+    final asked = server.requests.length;
+    final again = await started();
+    await again.downloadBook('10', book);
+    await again.idle;
+
+    final resumed = server.requests.skip(asked).toList();
+    expect(resumed.map((r) => r.headers['Range']).toSet(), {'bytes=1000-'},
+        reason: 'each file carried on from its part, once');
+    expect(resumed.length, 3);
+    for (final k in ['11', '12', '13']) {
+      expectFileIs(k);
+    }
+  });
+
   test('a 404 fails at once, without retries', () async {
     server.status = 404;
     final n = await started();

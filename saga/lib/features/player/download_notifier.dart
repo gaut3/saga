@@ -697,7 +697,10 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     final filePath = _filePath(docs, track);
     final part = File('$filePath.part');
     await part.parent.create(recursive: true);
-    final expected = track.partSize;
+    // What the server sent for this file before, else Plex's estimate.
+    final expected =
+        BookDownloadStore.record(job.book)?.files[key]?.servedBytes ??
+            track.partSize;
     final from = resumeFrom(
         partBytes: part.existsSync() ? part.lengthSync() : 0,
         expectedBytes: expected);
@@ -722,7 +725,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
       return null;
     }
     try {
-      return await _transfer(job, req, part, filePath, from, token);
+      return await _transfer(job, req, part, filePath, from, expected, token);
     } catch (e) {
       // Asked of the token, not the error: once bytes flow, Dio cancels by
       // aborting the request, which surfaces as a plain HttpException.
@@ -752,9 +755,8 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
   }
 
   Future<String?> _transfer(_Job job, DownloadRequest req, File part,
-      String filePath, int from, CancelToken token) async {
+      String filePath, int from, int? expected, CancelToken token) async {
     final key = job.track.ratingKey;
-    final expected = job.track.partSize;
     final resp = await _deps.dio.get<ResponseBody>(
       req.url,
       options: Options(
@@ -812,6 +814,11 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
           contentLength: int.tryParse(resp.headers.value('content-length') ?? ''),
         ) ??
         expected;
+    // Kept for a later resume: its 206 must describe this same file.
+    if (total != null) {
+      await BookDownloadStore.setFile(
+          job.book, key, FileDownloadStatus.downloading, servedBytes: total);
+    }
 
     final sink = part.openWrite(
         mode: offset > 0 ? FileMode.writeOnlyAppend : FileMode.writeOnly);

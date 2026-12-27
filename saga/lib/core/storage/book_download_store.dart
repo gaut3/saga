@@ -48,11 +48,18 @@ class FileDownload {
   /// The last failure, for the log and the row's caption. Never a URL.
   final String? error;
 
-  const FileDownload(this.status, {this.error});
+  /// The file's size as the server sends it, from its first answer. Not
+  /// Plex's `Part.size`: Plex served every file of a book 245,760 bytes
+  /// smaller than that (measured 2026-12-27), so a resume is checked
+  /// against this, and only `Part.size` is left for estimates.
+  final int? servedBytes;
+
+  const FileDownload(this.status, {this.error, this.servedBytes});
 
   Map<String, dynamic> toMap() => {
         'status': status.name,
         if (error != null) 'error': error,
+        if (servedBytes != null) 'servedBytes': servedBytes,
       };
 
   /// Null for an entry this build can't read (a status a newer build wrote,
@@ -64,7 +71,10 @@ class FileDownload {
         FileDownloadStatus.values.where((s) => s.name == name).firstOrNull;
     if (status == null) return null;
     final error = raw['error'];
-    return FileDownload(status, error: error is String ? error : null);
+    final served = raw['servedBytes'];
+    return FileDownload(status,
+        error: error is String ? error : null,
+        servedBytes: served is int && served > 0 ? served : null);
   }
 }
 
@@ -168,18 +178,22 @@ class BookDownloadStore {
       BookDownload.tryFromStored(_box.get(ServerScope.key(bookRatingKey)));
 
   /// Sets one file's status, creating the book's record if it has none.
-  /// Not awaited by callers that were synchronous before the record; Hive
-  /// applies the write to memory at once.
+  /// The file's [FileDownload.servedBytes] is kept unless a new one is
+  /// given. Not awaited by callers that were synchronous before the record;
+  /// Hive applies the write to memory at once.
   static Future<void> setFile(
       String bookRatingKey, String trackRatingKey, FileDownloadStatus status,
-      {String? error}) {
+      {String? error, int? servedBytes}) {
     final now = record(bookRatingKey) ??
         BookDownload(addedAtMs: DateTime.now().millisecondsSinceEpoch);
     return _write(
         bookRatingKey,
         now.copyWith(files: {
           ...now.files,
-          trackRatingKey: FileDownload(status, error: error),
+          trackRatingKey: FileDownload(status,
+              error: error,
+              servedBytes:
+                  servedBytes ?? now.files[trackRatingKey]?.servedBytes),
         }));
   }
 
