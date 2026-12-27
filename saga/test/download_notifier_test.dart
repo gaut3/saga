@@ -356,6 +356,50 @@ void main() {
     expect(server.requests.length, 2, reason: 'failed files don\'t resume');
   });
 
+  test('the nav ring only moves forward through a multi-file run', () async {
+    // More files than run at once, so some wait in the queue at 0%.
+    for (final k in ['14', '15', '16']) {
+      server.files[k] = bytesOf(3000, int.parse(k));
+    }
+    book = [...book, track('14'), track('15'), track('16')];
+    final n = await started();
+    final seen = <double>[];
+    final oldRing = <double>[]; // the average the ring showed before
+    n.addListener((s) {
+      if (s.progress.isNotEmpty) {
+        seen.add(downloadFraction(s.batch, s) ?? 0);
+        oldRing.add(s.progress.values.fold(0.0, (a, b) => a + b) /
+            s.progress.length);
+      }
+    }, fireImmediately: false);
+    await n.downloadBook('10', book);
+    await n.idle;
+
+    expect(seen, isNotEmpty);
+    for (var i = 1; i < seen.length; i++) {
+      expect(seen[i], greaterThanOrEqualTo(seen[i - 1] - 1e-9),
+          reason: 'step $i: ${seen[i - 1]} -> ${seen[i]}');
+    }
+    expect(seen.last, greaterThan(0.9));
+    // What was reported: the old average fell back as files finished.
+    expect([for (var i = 1; i < oldRing.length; i++) oldRing[i] < oldRing[i - 1]],
+        contains(true));
+    expect(n.state.batch, isEmpty, reason: 'the run ends with the queue');
+  });
+
+  test('downloadFraction weighs files by size, or counts them', () async {
+    await TrackCacheStore.save('10', book); // 5000 + 7300 + 2100 bytes
+    var s = const DownloadState(
+        completed: {'12'}, progress: {'11': 0.5, '13': 0.0});
+    expect(downloadFraction(['10'], s), closeTo((7300 + 2500) / 14400, 1e-9));
+
+    await TrackCacheStore.save(
+        '20', [track('11', size: 1), PlexTrack.fromMap(const {'ratingKey': '99'})]);
+    s = const DownloadState(completed: {'11'});
+    expect(downloadFraction(['20'], s), 0.5, reason: 'a size unknown: files');
+    expect(downloadFraction(['nothing'], s), isNull);
+  });
+
   test('a 404 fails at once, without retries', () async {
     server.status = 404;
     final n = await started();

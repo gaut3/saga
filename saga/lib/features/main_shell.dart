@@ -332,11 +332,11 @@ class _BottomArea extends ConsumerWidget {
     final downloadState = ref.watch(downloadNotifierProvider);
     final bottom = MediaQuery.of(context).padding.bottom;
 
-    final activeProgress = downloadState.progress;
-    final dlValue = activeProgress.isEmpty
+    // The run's books as a whole, as each book's Download button counts
+    // them: a file finishing no longer drops the ring back to its start.
+    final dlValue = downloadState.progress.isEmpty
         ? null
-        : activeProgress.values.fold(0.0, (a, b) => a + b) /
-            activeProgress.length;
+        : downloadFraction(downloadState.batch, downloadState) ?? 0.0;
 
     return Column(
       mainAxisSize: MainAxisSize.min,

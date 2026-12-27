@@ -119,12 +119,18 @@ class DownloadState {
   /// trackRatingKey -> what it waits for (Wi-Fi, a network, storage, the app).
   final Map<String, FileDownloadStatus> waiting;
 
+  /// Books with files queued since the queue was last empty: the run the
+  /// nav bar's ring shows. Kept until the run ends, so a book finishing
+  /// doesn't take its share out of the ring and drop it back.
+  final Set<String> batch;
+
   const DownloadState({
     this.progress = const {},
     this.completed = const {},
     this.downloadedBooks = const {},
     this.failed = const {},
     this.waiting = const {},
+    this.batch = const {},
   });
 
   DownloadState copyWith({
@@ -133,6 +139,7 @@ class DownloadState {
     Set<String>? downloadedBooks,
     Set<String>? failed,
     Map<String, FileDownloadStatus>? waiting,
+    Set<String>? batch,
   }) =>
       DownloadState(
         progress: progress ?? this.progress,
@@ -140,7 +147,31 @@ class DownloadState {
         downloadedBooks: downloadedBooks ?? this.downloadedBooks,
         failed: failed ?? this.failed,
         waiting: waiting ?? this.waiting,
+        batch: batch ?? this.batch,
       );
+}
+
+/// How much of [books] is on the phone, 0..1, counting each running file's
+/// progress: the Download button's mark for one book, the nav bar's ring
+/// for the books of a run. Bytes when every file's size is known, so a
+/// 400 MB file weighs more than a 4 MB one; files otherwise. Null when
+/// none of the books has a file list.
+double? downloadFraction(Iterable<String> books, DownloadState s) {
+  final files = [
+    for (final b in books) ...?TrackCacheStore.load(b),
+  ];
+  if (files.isEmpty) return null;
+  final bySize = files.every((t) => t.partSize != null);
+  var have = 0.0, total = 0.0;
+  for (final t in files) {
+    final w = bySize ? t.partSize!.toDouble() : 1.0;
+    total += w;
+    have += w *
+        (s.completed.contains(t.ratingKey)
+            ? 1.0
+            : (s.progress[t.ratingKey] ?? 0.0));
+  }
+  return total > 0 ? (have / total).clamp(0.0, 1.0) : null;
 }
 
 /// True when every track of the book is downloaded ([bookDownloadState]).
@@ -358,6 +389,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     await BookDownloadStore.setFile(
         bookRatingKey, key, FileDownloadStatus.queued);
     _queue.add((track: track, book: bookRatingKey));
+    _joinBatch(bookRatingKey);
     _pump();
   }
 
@@ -422,6 +454,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
         );
         BookDownloadStore.setFile(book, t.ratingKey, FileDownloadStatus.queued);
         _queue.add((track: t, book: book));
+        _joinBatch(book);
         resumed++;
       }
     }
@@ -441,10 +474,17 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
       });
     }
     if (_queue.isEmpty && _running.isEmpty) {
+      if (state.batch.isNotEmpty) state = state.copyWith(batch: const {});
       for (final c in _idleWaiters) {
         c.complete();
       }
       _idleWaiters.clear();
+    }
+  }
+
+  void _joinBatch(String book) {
+    if (!state.batch.contains(book)) {
+      state = state.copyWith(batch: {...state.batch, book});
     }
   }
 
@@ -624,7 +664,11 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     if (offset == null) {
       await _discard(body);
       await _deleteQuietly(part.path);
-      AppLog.log('download', 'track $key: resume refused, starting over');
+      // The details say which check failed (sizes and offsets only).
+      AppLog.log('download',
+          'track $key: resume refused, starting over (asked from $from of '
+          '${expected ?? '?'}, HTTP $code, range ${contentRange ?? 'none'}, '
+          'length ${resp.headers.value('content-length') ?? 'none'})');
       return 'Resume refused';
     }
     if (from > 0) {
@@ -842,6 +886,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
       downloadedBooks: {...state.downloadedBooks}..remove(bookRatingKey),
       failed: {...state.failed}..removeAll(keys),
       waiting: {...state.waiting}..removeWhere((k, _) => keys.contains(k)),
+      batch: {...state.batch}..remove(bookRatingKey),
     );
 
     // Delete the actual files, then any book folders left empty.

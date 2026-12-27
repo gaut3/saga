@@ -626,12 +626,9 @@ class _DownloadBookButton extends ConsumerWidget {
     final total = tracks.length;
     final allDone = downloadedCount == total;
 
-    // Byte-level progress across all in-flight/queued tracks for this book.
-    final bytesInFlight = tracks
-        .map((t) => downloadState.progress[t.ratingKey] ?? 0.0)
-        .fold(0.0, (a, b) => a + b);
+    // The same count as the nav bar's ring (downloadFraction).
     final markProgress =
-        total > 0 ? (downloadedCount + bytesInFlight) / total : 0.0;
+        downloadFraction([book.ratingKey], downloadState) ?? 0.0;
 
     if (allDone) {
       Future<void> confirmDelete() async {
