@@ -540,7 +540,7 @@ class _DayBookEntryState extends ConsumerState<_DayBookEntry> {
       color: SagaColors.surface,
       borderRadius: BorderRadius.circular(10),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
         child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -548,15 +548,17 @@ class _DayBookEntryState extends ConsumerState<_DayBookEntry> {
           onTap: () => setState(() => _expanded = !_expanded),
           borderRadius: BorderRadius.circular(10),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 5),
+            // A little taller than the first build's 38px row: at the full
+            // width it read as a strip (seen on the Pixel, 2026-12-27).
+            padding: const EdgeInsets.symmetric(vertical: 7),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(7),
                   child: SizedBox(
-                    width: 38,
-                    height: 38,
+                    width: 44,
+                    height: 44,
                     child: book != null
                         ? BookCoverImage(
                             thumbPath: book.thumbPath,
