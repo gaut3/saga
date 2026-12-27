@@ -31,7 +31,15 @@ import androidx.core.content.ContextCompat
 class DownloadService : Service() {
 
     companion object {
-        private const val CHANNEL_ID = "downloads"
+        /**
+         * Default importance, kept silent by the notification itself: a low
+         * one counts as "silent" to Android, which hides it from the lock
+         * screen and the status bar on Pixel's defaults (seen 2026-12-27).
+         * An app can't raise a channel's importance, so it's a new id;
+         * the first one, "downloads", is deleted.
+         */
+        private const val CHANNEL_ID = "download_progress"
+        private const val OLD_CHANNEL_ID = "downloads"
         private const val NOTIFICATION_ID = 4712
         private const val ACTION_SHOW = "com.gaut3.saga.downloads.SHOW"
         private const val ACTION_STOP = "com.gaut3.saga.downloads.STOP"
@@ -108,15 +116,27 @@ class DownloadService : Service() {
                 .addAction(0, "Stop", stopIntent(context))
                 .build()
 
+        @Volatile
+        private var channelReady = false
+
         private fun ensureChannel(context: Context): String {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (!channelReady && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
-                    CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW
+                    CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
                     description = "Progress while books download"
                     setShowBadge(false)
+                    setSound(null, null)
+                    enableVibration(false)
                 }
-                notificationManager(context).createNotificationChannel(channel)
+                val manager = notificationManager(context)
+                manager.createNotificationChannel(channel)
+                try {
+                    manager.deleteNotificationChannel(OLD_CHANNEL_ID)
+                } catch (e: Exception) {
+                    // Refused while a service notification is on it; next time.
+                }
+                channelReady = true
             }
             return CHANNEL_ID
         }
