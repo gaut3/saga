@@ -25,6 +25,7 @@ import '../../core/storage/want_to_read_store.dart';
 import '../collections/collection_picker_sheet.dart';
 import '../player/book_launch.dart';
 import '../player/open_player.dart';
+import '../../core/download_state.dart';
 import '../player/player_provider.dart';
 import '../player/sessions_sheet.dart';
 import '../player/track_position_math.dart';
@@ -669,10 +670,18 @@ class _DownloadBookButton extends ConsumerWidget {
     final failedCount =
         tracks.where((t) => downloadState.failed.contains(t.ratingKey)).length;
     final isDownloading = inProgressCount > 0;
+    // Held, not failed: no Wi-Fi under Wi-Fi only, no network, no room.
+    // A tap tries again now.
+    final waitingFor = isDownloading
+        ? null
+        : bookDownloadState(book.ratingKey).waitingFor;
+    final showFailed = failedCount > 0 && waitingFor == null;
     final pct = (markProgress * 100).round();
     final label = isDownloading
         ? 'Downloading $pct%…'
-        : failedCount > 0
+        : waitingFor != null
+            ? waitingLabel(waitingFor)
+            : failedCount > 0
             ? 'Retry $failedCount failed'
             : downloadedCount > 0
                 ? 'Download remaining (${total - downloadedCount})'
@@ -692,14 +701,19 @@ class _DownloadBookButton extends ConsumerWidget {
                 state: SagaMarkState.downloading,
                 progress: markProgress,
               )
-            : Icon(failedCount > 0 ? Icons.refresh : Icons.download_outlined,
+            : Icon(
+                waitingFor != null
+                    ? Icons.hourglass_empty
+                    : failedCount > 0
+                        ? Icons.refresh
+                        : Icons.download_outlined,
                 size: 18),
         label: Text(label),
         style: OutlinedButton.styleFrom(
           foregroundColor:
-              failedCount > 0 ? Colors.orangeAccent : SagaColors.fgMuted,
+              showFailed ? Colors.orangeAccent : SagaColors.fgMuted,
           side: BorderSide(
-              color: failedCount > 0 ? Colors.orangeAccent : SagaColors.border),
+              color: showFailed ? Colors.orangeAccent : SagaColors.border),
           padding: const EdgeInsets.symmetric(vertical: 10),
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),

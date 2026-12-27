@@ -104,5 +104,22 @@ class MainActivity : AudioServiceActivity() {
                 result.notImplemented()
             }
         }
+
+        // Free space where downloads go (the app's own storage, on /data),
+        // for the download free-space floor. The same figure as Settings ›
+        // Storage's free.
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger, "com.gaut3.saga/storage"
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "freeBytes") {
+                try {
+                    result.success(android.os.StatFs(filesDir.absolutePath).availableBytes)
+                } catch (e: Exception) {
+                    result.error("statfs", e.javaClass.simpleName, null)
+                }
+            } else {
+                result.notImplemented()
+            }
+        }
     }
 }

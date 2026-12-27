@@ -151,3 +151,11 @@ BookDownloadState deriveBookDownloadState(
   if (done > 0) return make(BookDownloadKind.partial);
   return BookDownloadState.none;
 }
+
+/// What a waiting book shows, on its Download button and in Downloads.
+String waitingLabel(FileDownloadStatus waitingFor) => switch (waitingFor) {
+      FileDownloadStatus.waitingWifi => 'Waiting for Wi-Fi',
+      FileDownloadStatus.waitingStorage => 'Waiting for storage',
+      FileDownloadStatus.waitingApp => 'Paused by Android',
+      _ => 'Waiting for a network',
+    };

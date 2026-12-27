@@ -153,6 +153,10 @@ class _MainShellState extends ConsumerState<MainShell>
       // leaves it with no title or artwork. Reopening the app is a free moment
       // to heal it, so the lock screen is right without waiting for a play.
       ref.read(playerServiceProvider).republishNowPlaying();
+      // Downloads that lost the network while the app was away (Android
+      // cuts it 20 s after the screen locks, until the download service
+      // exists) carry on.
+      ref.read(downloadNotifierProvider.notifier).resumeWaiting();
       _checkForUpdate();
     }
   }
@@ -203,6 +207,9 @@ class _MainShellState extends ConsumerState<MainShell>
       if (was == null || now == null || listEquals(was, now)) return;
       if (now.every((r) => r == ConnectivityResult.none)) return;
       _onNetworkChanged();
+      // Files waiting for a network or Wi-Fi try again; under Wi-Fi only, a
+      // switch to mobile data stops running ones until Wi-Fi is back.
+      ref.read(downloadNotifierProvider.notifier).onConnectivityChanged(now);
     });
 
     // A new server address (chosen, or re-picked after a network change):
