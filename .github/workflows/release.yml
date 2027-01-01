@@ -52,7 +52,7 @@ jobs:
           # (lintVitalAnalyzeRelease). Same major as Android Studio's bundled JDK.
           java-version: '25'
 
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
           # Pinned, not "latest stable": 3.50.0 arrived between beta 7 and
@@ -155,7 +155,7 @@ jobs:
         run: awk '/^## /{n++; next} n==1' ../CHANGELOG.md > ../RELEASE_NOTES.md
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           body_path: RELEASE_NOTES.md
           # A hyphenated tag (v2.0.0-beta.1) is a beta: a pre-release, never
